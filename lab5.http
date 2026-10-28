@@ -1,0 +1,130 @@
+### 1. Доступность Keycloak и discovery-конфигурации
+GET http://localhost:8085/realms/kickstarter/.well-known/openid-configuration
+
+> {%
+    client.test("Keycloak отвечает 200 OK", function() {
+        client.assert(response.status === 200);
+    });
+%}
+
+### 2.1. Прямой запрос к REST без токена
+GET http://localhost:8080/api/projects
+Accept: application/json
+
+> {%
+    client.test("REST без токена возвращает 401", function() {
+        client.assert(response.status === 401);
+    });
+%}
+
+### 2.2. Анонимный запрос через Gateway к защищенному маршруту
+// @no-redirect
+GET http://localhost:8088/api/projects
+Accept: application/json
+
+> {%
+    client.test("Gateway без токена перенаправляет или отклоняет (302/401)", function() {
+        client.assert(response.status === 302 || response.status === 401);
+    });
+%}
+
+### 3. Получение CSRF токена для шлюза
+GET http://localhost:8088/bff/csrf
+Cookie: SESSION=f838bdc5-f9bf-4cb1-b0d4-d03adca19495
+Accept: application/json
+
+> {%
+    client.test("CSRF токен шлюза получен (200 OK)", function() {
+        client.assert(response.status === 200);
+    });
+    client.global.set("gatewayCsrfToken", response.body.token);
+    client.global.set("gatewayCsrfHeader", response.body.headerName);
+%}
+
+### 4. Получение токена пользователя creator
+POST http://localhost:8085/realms/kickstarter/protocol/openid-connect/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=password&client_id=kickstarter-bff&client_secret=kickstarter-bff-secret&username=creator&password=creator&scope=openid profile email
+
+> {%
+    client.test("Токен пользователя creator получен (200 OK)", function() {
+        client.assert(response.status === 200);
+    });
+    client.global.set("userToken", response.body.access_token);
+%}
+
+### 5. Прямой запрос к REST с токеном
+GET http://localhost:8080/api/projects
+Authorization: Bearer {{userToken}}
+Accept: application/json
+
+> {%
+    client.test("REST с валидным JWT возвращает 200 OK", function() {
+        client.assert(response.status === 200);
+    });
+%}
+
+### 6.1. Список проектов через шлюз
+GET http://localhost:8088/api/projects
+Cookie: SESSION=f838bdc5-f9bf-4cb1-b0d4-d03adca19495
+Accept: application/json
+
+> {%
+    client.test("Gateway проксирует запрос в REST с передачей токена", function() {
+        client.assert(response.status === 200);
+    });
+%}
+
+### 6.2. Журнал аудита через шлюз
+GET http://localhost:8088/api/audit?limit=5
+Authorization: Bearer {{userToken}}
+Accept: application/json
+
+> {%
+    client.test("Gateway проксирует запрос в сервис аудита", function() {
+        client.assert(response.status === 200);
+    });
+%}
+
+### 7.1. Попытка создания проекта без CSRF токена
+POST http://localhost:8088/api/projects
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{
+  "title": "BFF Project Without CSRF",
+  "description": "Тест отсутствия CSRF токена",
+  "goal": 100000.00,
+  "deadline": "2026-12-31T23:59:59Z",
+  "authorId": 1
+}
+
+> {%
+    client.test("Запрос без CSRF блокируется 403", function() {
+        client.assert(response.status === 403);
+    });
+%}
+
+### 7.2. Успешное создание проекта с CSRF токеном
+< {%
+    request.variables.set("randomId", Math.floor(Math.random() * 1000000));
+%}
+POST http://localhost:8088/api/projects
+Cookie: SESSION=f838bdc5-f9bf-4cb1-b0d4-d03adca19495
+X-CSRF-TOKEN: {{gatewayCsrfToken}}
+Content-Type: application/json
+
+{
+  "title": "BFF Gateway Project {{randomId}}",
+  "description": "Проект успешно создан через API Gateway BFF",
+  "goal": 750000.00,
+  "deadline": "2026-12-31T23:59:59Z",
+  "authorId": 1
+}
+
+> {%
+    client.test("Проект успешно создан через Gateway (201 Created)", function() {
+        client.assert(response.status === 201);
+    });
+%}

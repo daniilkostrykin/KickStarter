@@ -39,6 +39,22 @@ services:
       retries: 5
     restart: unless-stopped
 
+  redis:
+    image: redis:7-alpine
+    container_name: kickstarter-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - kickstarter-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
   keycloak:
     image: quay.io/keycloak/keycloak:26.3.2
     command: [ "start-dev", "--import-realm", "--health-enabled=true" ]
@@ -57,3 +73,4 @@ networks:
 volumes:
   rabbitmq_data:
   postgres_data:
+  redis_data:

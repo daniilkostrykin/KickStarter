@@ -17,6 +17,7 @@
         <maven.compiler.target>21</maven.compiler.target>
         <grpc.version>1.66.0</grpc.version>
         <protobuf.version>3.25.5</protobuf.version>
+        <spring-cloud.version>2025.1.2</spring-cloud.version>
     </properties>
 
     <modules>
@@ -28,6 +29,7 @@
         <module>kickstarter-grpc-contract</module>
         <module>kickstarter-enrichment-client</module>
         <module>kickstarter-notification-service</module>
+        <module>kickstarter-gateway</module>
     </modules>
 
     <dependencyManagement>
@@ -36,6 +38,13 @@
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-dependencies</artifactId>
                 <version>4.0.3</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.springframework.cloud</groupId>
+                <artifactId>spring-cloud-dependencies</artifactId>
+                <version>${spring-cloud.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>

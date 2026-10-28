@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>KickStarter BFF Gateway</title>
+  <style>
+    body {
+      max-width: 960px;
+      margin: 2rem auto;
+      padding: 0 1.5rem;
+      font-family: system-ui, -apple-system, sans-serif;
+      background-color: #0f172a;
+      color: #e2e8f0;
+      line-height: 1.5;
+    }
+    h1, h2 { color: #f8fafc; }
+    .card {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 1.25rem;
+      margin-bottom: 1.5rem;
+    }
+    .btn {
+      display: inline-block;
+      padding: 0.5rem 1rem;
+      margin: 0.25rem 0.25rem 0.25rem 0;
+      background-color: #3b82f6;
+      color: white;
+      text-decoration: none;
+      border-radius: 6px;
+      border: none;
+      cursor: pointer;
+      font-weight: 500;
+    }
+    .btn:hover { background-color: #2563eb; }
+    .btn-secondary { background-color: #475569; }
+    .btn-secondary:hover { background-color: #334155; }
+    .btn-danger { background-color: #ef4444; }
+    .btn-danger:hover { background-color: #dc2626; }
+    input, textarea {
+      width: 100%;
+      padding: 0.5rem;
+      margin-top: 0.25rem;
+      margin-bottom: 0.75rem;
+      background: #0f172a;
+      border: 1px solid #475569;
+      color: #f8fafc;
+      border-radius: 4px;
+      box-sizing: border-box;
+    }
+    pre {
+      padding: 1rem;
+      background: #020617;
+      border: 1px solid #1e293b;
+      color: #38bdf8;
+      border-radius: 6px;
+      overflow-x: auto;
+      min-height: 120px;
+    }
+  </style>
+</head>
+<body>
+  <h1>KickStarter API Gateway / BFF</h1>
+  <p>Аутентификация через Keycloak (Authorization Code Flow + PKCE). Сессия хранится в Redis, браузер оперирует cookie <code>SESSION</code>, токены передаются downstream-сервисам через <code>TokenRelay</code>.</p>
+
+  <div class="card">
+    <h2>1. Аутентификация и сессия</h2>
+    <a href="/oauth2/authorization/keycloak" class="btn">Войти через Keycloak</a>
+    <button id="btnMe" class="btn btn-secondary">Текущий пользователь (/bff/me)</button>
+    <button id="btnCsrf" class="btn btn-secondary">Получить CSRF (/bff/csrf)</button>
+  </div>
+
+  <div class="card">
+    <h2>2. Запросы через TokenRelay</h2>
+    <button id="btnProjects" class="btn">Список проектов (/api/projects)</button>
+    <button id="btnAudit" class="btn">Журнал аудита (/api/audit?limit=5)</button>
+  </div>
+
+  <div class="card">
+    <h2>3. Создание проекта (POST /api/projects с CSRF)</h2>
+    <form id="projectForm">
+      <div>
+        <label>Название проекта:</label>
+        <input type="text" id="projectTitle" value="Инновационный проект BFF" required />
+      </div>
+      <div>
+        <label>Описание:</label>
+        <input type="text" id="projectDesc" value="Создано через шлюз API Gateway с защитой CSRF" required />
+      </div>
+      <div>
+        <label>Цель финансирования (руб):</label>
+        <input type="number" id="projectGoal" value="250000.00" step="0.01" required />
+      </div>
+      <div>
+        <label>Дедлайн (ISO 8601):</label>
+        <input type="text" id="projectDeadline" value="2026-12-31T23:59:59Z" required />
+      </div>
+      <div>
+        <label>ID автора:</label>
+        <input type="number" id="projectAuthorId" value="1" required />
+      </div>
+      <button type="button" id="btnCreateWithCsrf" class="btn">Создать с валидным CSRF</button>
+      <button type="button" id="btnCreateWithoutCsrf" class="btn btn-danger">Создать БЕЗ CSRF (ожидается 403)</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2>Результат ответа сервера</h2>
+    <pre id="output">Готов к выполнению запросов.</pre>
+  </div>
+
+  <script>
+    const output = document.getElementById('output');
+
+    function log(status, text) {
+      output.textContent = 'Status: ' + status + '\n\n' + text;
+    }
+
+    document.getElementById('btnMe').addEventListener('click', async () => {
+      try {
+        const res = await fetch('/bff/me', { credentials: 'same-origin' });
+        const text = await res.text();
+        log(res.status, text);
+      } catch (err) {
+        log('ERROR', err.message);
+      }
+    });
+
+    document.getElementById('btnCsrf').addEventListener('click', async () => {
+      try {
+        const res = await fetch('/bff/csrf', { credentials: 'same-origin' });
+        const text = await res.text();
+        log(res.status, text);
+      } catch (err) {
+        log('ERROR', err.message);
+      }
+    });
+
+    document.getElementById('btnProjects').addEventListener('click', async () => {
+      try {
+        const res = await fetch('/api/projects', { credentials: 'same-origin' });
+        const text = await res.text();
+        log(res.status, text);
+      } catch (err) {
+        log('ERROR', err.message);
+      }
+    });
+
+    document.getElementById('btnAudit').addEventListener('click', async () => {
+      try {
+        const res = await fetch('/api/audit?limit=5', { credentials: 'same-origin' });
+        const text = await res.text();
+        log(res.status, text);
+      } catch (err) {
+        log('ERROR', err.message);
+      }
+    });
+
+    async function getPayload() {
+      return {
+        title: document.getElementById('projectTitle').value,
+        description: document.getElementById('projectDesc').value,
+        goal: parseFloat(document.getElementById('projectGoal').value),
+        deadline: document.getElementById('projectDeadline').value,
+        authorId: parseInt(document.getElementById('projectAuthorId').value, 10)
+      };
+    }
+
+    document.getElementById('btnCreateWithCsrf').addEventListener('click', async () => {
+      try {
+        const csrfRes = await fetch('/bff/csrf', { credentials: 'same-origin' });
+        const csrf = await csrfRes.json();
+        const payload = await getPayload();
+
+        const res = await fetch('/api/projects', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            [csrf.headerName]: csrf.token
+          },
+          body: JSON.stringify(payload)
+        });
+        const text = await res.text();
+        log(res.status, text);
+      } catch (err) {
+        log('ERROR', err.message);
+      }
+    });
+
+    document.getElementById('btnCreateWithoutCsrf').addEventListener('click', async () => {
+      try {
+        const payload = await getPayload();
+        const res = await fetch('/api/projects', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify(payload)
+        });
+        const text = await res.text();
+        log(res.status, text);
+      } catch (err) {
+        log('ERROR', err.message);
+      }
+    });
+  </script>
+</body>
+</html>

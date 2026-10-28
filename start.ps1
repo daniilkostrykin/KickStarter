@@ -1,4 +1,4 @@
-Write-Host "1. Starting RabbitMQ..." -ForegroundColor Cyan
+Write-Host "1. Starting RabbitMQ, Postgres, Redis, Keycloak..." -ForegroundColor Cyan
 docker-compose up -d
 
 Write-Host "2. Force removing all target folders..." -ForegroundColor Cyan
@@ -16,3 +16,4 @@ Start-Process powershell -ArgumentList "-NoExit", "-Command", ".\mvnw -pl kickst
 Start-Sleep -Seconds 5
 
 Start-Process powershell -ArgumentList "-NoExit", "-Command", ".\mvnw -pl kickstarter-rest spring-boot:run -DskipTests"
+Start-Process powershell -ArgumentList "-NoExit", "-Command", ".\mvnw -pl kickstarter-gateway spring-boot:run -DskipTests"

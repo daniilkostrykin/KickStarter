@@ -11,7 +11,12 @@
 spring.application.name=kickstarter-rest
 
 # Активный профиль безопасности.
-spring.profiles.active=session-auth
+# Профиль безопасности: session-auth (Лабораторная 2) или oauth2 (Лабораторная 5)
+spring.profiles.active=
+
+# --- OAuth2 Resource Server (Лабораторная 5) ---
+spring.security.oauth2.resourceserver.jwt.issuer-uri=
+spring.security.oauth2.resourceserver.jwt.audiences=
 spring.graphql.schema.introspection.enabled=true
 spring.graphql.graphiql.enabled=true
 spring.graphql.path=/graphql

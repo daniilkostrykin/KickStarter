@@ -1,0 +1,60 @@
+server:
+  port: ${SERVER_PORT:8088}
+  reactive:
+    session:
+      cookie:
+        http-only: true
+        same-site: lax
+        secure: ${SESSION_COOKIE_SECURE:false}
+
+spring:
+  application:
+    name: kickstarter-gateway
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+  session:
+    timeout: 30m
+    data:
+      redis:
+        namespace: kickstarter:gateway:sessions
+  security:
+    oauth2:
+      client:
+        provider:
+          keycloak:
+            issuer-uri: ${OIDC_ISSUER:http://localhost:8085/realms/kickstarter}
+        registration:
+          keycloak:
+            provider: keycloak
+            client-id: ${OAUTH_CLIENT_ID:kickstarter-bff}
+            client-secret: ${OAUTH_CLIENT_SECRET:kickstarter-bff-secret}
+            authorization-grant-type: authorization_code
+            scope: openid,profile,email
+  cloud:
+    gateway:
+      server:
+        webflux:
+          httpclient:
+            connect-timeout: 500
+            response-timeout: 3s
+          routes:
+            - id: kickstarter-rest
+              uri: ${REST_SERVICE_URL:http://localhost:8080}
+              predicates:
+                - Path=/api/projects,/api/projects/**,/api/users,/api/users/**,/api/rewards,/api/rewards/**,/api/pledges,/api/pledges/**,/graphql
+              filters:
+                - TokenRelay=
+            - id: kickstarter-audit
+              uri: ${AUDIT_SERVICE_URL:http://localhost:8081}
+              predicates:
+                - Path=/api/audit,/api/audit/**
+              filters:
+                - TokenRelay=
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info
