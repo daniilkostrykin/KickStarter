@@ -21,7 +21,8 @@ public class OAuthSecurityConfig {
 
         http
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/error", "/graphiql/**", "/actuator/health").permitAll()
+                        .requestMatchers("/error", "/graphiql/**", "/actuator/health", "/actuator/health/**",
+                                "/actuator/prometheus", "/livez", "/readyz").permitAll()
                         .anyRequest().authenticated()
                 )
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))

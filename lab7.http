@@ -1,0 +1,126 @@
+###
+### Лабораторная работа №7: Метрики, алертинг и эксплуатационная наблюдаемость
+### (Prometheus, Grafana, Alertmanager, Loki, Alloy, Micrometer Metrics, Golden Signals, Failure Injection)
+###
+
+@gatewayUrl = http://localhost:8088
+@restUrl = http://localhost:8080
+@auditUrl = http://localhost:8081
+@gatewayMgmtUrl = http://localhost:9088
+@restMgmtUrl = http://localhost:9080
+@auditMgmtUrl = http://localhost:9081
+@keycloakUrl = http://localhost:8085
+@promUrl = http://localhost:9090
+@alertmgrUrl = http://localhost:9093
+@lokiUrl = http://localhost:3100
+@tempoUrl = http://localhost:3200
+@grafanaUrl = http://localhost:3000
+
+### 1. Проверка Liveness и Readiness probes (Kubernetes convention на основных портах)
+GET {{gatewayUrl}}/livez
+
+###
+GET {{gatewayUrl}}/readyz
+
+###
+GET {{restUrl}}/livez
+
+###
+GET {{restUrl}}/readyz
+
+###
+GET {{auditUrl}}/livez
+
+###
+GET {{auditUrl}}/readyz
+
+
+### 2. Сбор метрик Prometheus со специализированных management-портов (9088, 9080, 9081)
+GET {{gatewayMgmtUrl}}/actuator/prometheus
+
+###
+GET {{restMgmtUrl}}/actuator/prometheus
+
+###
+GET {{auditMgmtUrl}}/actuator/prometheus
+
+
+### 3. Получение токена оператора (kickstarter-ops-client -> ROLE_OPERATOR)
+# @name getOpsToken
+POST {{keycloakUrl}}/realms/kickstarter/protocol/openid-connect/token
+Content-Type: application/x-www-form-urlencoded
+
+client_id = kickstarter-ops-client &
+client_secret = ops-secret &
+grant_type = client_credentials
+
+###
+@opsToken = {{getOpsToken.response.body.access_token}}
+
+
+### 4. Получение токена сервиса (kickstarter-service-client -> ROLE_SERVICE)
+# @name getServiceToken
+POST {{keycloakUrl}}/realms/kickstarter/protocol/openid-connect/token
+Content-Type: application/x-www-form-urlencoded
+
+client_id = kickstarter-service-client &
+client_secret = service-secret &
+grant_type = client_credentials
+
+###
+@serviceToken = {{getServiceToken.response.body.access_token}}
+
+
+### 5. Диагностический режим: проверка текущего состояния (NORMAL)
+GET {{auditUrl}}/internal/audit/admin/failure-mode
+Authorization: Bearer {{opsToken}}
+
+
+### 6. Диагностический режим: перевод в FAIL на 60 секунд (симуляция 503)
+PUT {{auditUrl}}/internal/audit/admin/failure-mode?mode=FAIL&seconds=60
+Authorization: Bearer {{opsToken}}
+
+
+### 7. Вызов эндпоинта аудита в режиме FAIL (ожидается 503 Service Unavailable)
+GET {{auditUrl}}/internal/audit/projects/1
+Authorization: Bearer {{serviceToken}}
+
+
+### 8. Диагностический режим: возврат в штатный режим (NORMAL)
+PUT {{auditUrl}}/internal/audit/admin/failure-mode?mode=NORMAL&seconds=1
+Authorization: Bearer {{opsToken}}
+
+
+### 9. Вызов эндпоинта аудита в штатном режиме (ожидается 200 OK)
+GET {{auditUrl}}/internal/audit/projects/1
+Authorization: Bearer {{serviceToken}}
+
+
+### 10. Prometheus: проверка состояния Scrape Targets (должны быть все UP)
+GET {{promUrl}}/api/v1/targets
+
+### 11. Prometheus: проверка активных и срабатывающих алертов
+GET {{promUrl}}/api/v1/alerts
+
+### 12. Prometheus: запрос метрики доли ошибок (SLI)
+GET {{promUrl}}/api/v1/query?query=course:audit_error_ratio:rate1m
+
+### 13. Prometheus: запрос Exemplars (связка метрики с trace_id)
+GET {{promUrl}}/api/v1/query_exemplars?query=http_server_requests_seconds_bucket%7Bjob%3D%22kickstarter-audit-service%22%2Curi%3D%22%2Finternal%2Faudit%2Fprojects%2F%7BprojectId%7D%22%7D
+
+
+### 14. Alertmanager: просмотр активных предупреждений
+GET {{alertmgrUrl}}/api/v2/alerts
+
+
+### 15. Loki: запрос логов с фильтрацией по outcome="failure"
+GET {{lokiUrl}}/loki/api/v1/query_range?query=%7Bjob%3D%22kickstarter-apps%22%2Cservice%3D%22kickstarter-audit-service%22%7D%20%7C%20json%20%7C%20outcome%3D%22failure%22
+
+
+### 16. Grafana: проверка состояния источников данных (Prometheus, Tempo, Loki)
+GET {{grafanaUrl}}/api/datasources
+Authorization: Basic YWRtaW46YWRtaW4tZGV2LW9ubHk=
+
+### 17. Grafana: проверка импортированного дашборда Golden Signals
+GET {{grafanaUrl}}/api/dashboards/uid/course-golden-signals
+Authorization: Basic YWRtaW46YWRtaW4tZGV2LW9ubHk=

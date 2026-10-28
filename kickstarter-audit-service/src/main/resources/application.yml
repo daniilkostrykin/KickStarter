@@ -28,6 +28,19 @@ server:
   port: 8081
 
 management:
+  server:
+    port: ${MANAGEMENT_PORT:9081}
+    address: ${MANAGEMENT_ADDRESS:127.0.0.1}
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+      slo:
+        http.server.requests: 100ms,300ms,500ms,1s,2s
+      minimum-expected-value:
+        http.server.requests: 1ms
+      maximum-expected-value:
+        http.server.requests: 3s
   otlp:
     metrics:
       export:
@@ -35,12 +48,16 @@ management:
   endpoints:
     web:
       exposure:
-        include: health, info, metrics
+        include: health,info,metrics,prometheus
   endpoint:
     health:
       show-details: always
       probes:
         enabled: true
+        add-additional-paths: true
+      group:
+        readiness:
+          include: readinessState
   observations:
     enable:
       spring.security: false
@@ -58,6 +75,9 @@ management:
           endpoint: ${OTEL_TRACES_ENDPOINT:http://localhost:4318/v1/traces}
 
 logging:
+  structured:
+    format:
+      file: ecs
   file:
     name: ${LOG_DIR:../runtime-logs}/kickstarter-audit-service.log
   include-application-name: false

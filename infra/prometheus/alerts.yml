@@ -1,0 +1,38 @@
+groups:
+  - name: course-audit
+    rules:
+      - record: course:audit_requests:rate1m
+        expr: sum(rate(http_server_requests_seconds_count{job="kickstarter-audit-service",method="GET",uri="/internal/audit/projects/{projectId}",status=~"2..|5.."}[1m]))
+      - record: course:audit_errors:rate1m
+        expr: sum(rate(http_server_requests_seconds_count{job="kickstarter-audit-service",method="GET",uri="/internal/audit/projects/{projectId}",status=~"5.."}[1m])) or (0 * course:audit_requests:rate1m)
+      - record: course:audit_error_ratio:rate1m
+        expr: course:audit_errors:rate1m / course:audit_requests:rate1m
+      - record: course:audit_requests:increase1m
+        expr: sum(increase(http_server_requests_seconds_count{job="kickstarter-audit-service",method="GET",uri="/internal/audit/projects/{projectId}",status=~"2..|5.."}[1m]))
+      - record: course:audit_good_ratio:rate5m
+        expr: |
+          (sum(rate(http_server_requests_seconds_bucket{job="kickstarter-audit-service",method="GET",uri="/internal/audit/projects/{projectId}",status="200",le="0.5"}[5m]))
+          or (0 * sum(rate(http_server_requests_seconds_count{job="kickstarter-audit-service",method="GET",uri="/internal/audit/projects/{projectId}",status=~"2..|5.."}[5m]))))
+          / sum(rate(http_server_requests_seconds_count{job="kickstarter-audit-service",method="GET",uri="/internal/audit/projects/{projectId}",status=~"2..|5.."}[5m]))
+      - alert: CourseAuditHighErrorRatio
+        expr: course:audit_error_ratio:rate1m > 0.2 and course:audit_requests:increase1m >= 10
+        for: 20s
+        labels:
+          job: kickstarter-audit-service
+          severity: warning
+          team: course
+        annotations:
+          summary: "Доля 5xx аудита выше 20 процентов"
+          description: "Учебное правило: окно 1 минута, не менее 10 запросов, выдержка 20 секунд."
+          dashboard_url: "http://localhost:3000/d/course-golden-signals"
+          runbook_url: "http://localhost:3000/d/course-golden-signals?viewPanel=9"
+      - alert: CourseScrapeTargetDown
+        expr: up{job=~"kickstarter-gateway|kickstarter-rest|kickstarter-audit-service"} == 0
+        for: 30s
+        labels:
+          severity: warning
+          team: course
+        annotations:
+          summary: "Prometheus не получает метрики {{ $labels.job }}"
+          dashboard_url: "http://localhost:3000/d/course-golden-signals"
+          runbook_url: "http://localhost:3000/d/course-golden-signals?viewPanel=9"
