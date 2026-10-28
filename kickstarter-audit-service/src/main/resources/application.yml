@@ -1,43 +1,37 @@
 spring:
   application:
-    name: audit-service
+    name: kickstarter-audit-service
   security:
     oauth2:
       resourceserver:
         jwt:
           issuer-uri: ${OIDC_ISSUER:http://localhost:8085/realms/kickstarter}
           audiences: audit-service
-    # Подключение к локальному брокеру
   rabbitmq:
     host: ${RABBITMQ_HOST:localhost}
     port: 5672
     username: ${RABBITMQ_USER:guest}
     password: ${RABBITMQ_PASSWORD:guest}
-
-    #  Spring Boot передаёт trace-id из AMQP-заголовков в MDC логгера.
-    # Это позволяет связать запрос в demo-rest с обработкой в audit-service.
     listener:
       simple:
         auto-startup: false
         observation-enabled: true
-        # При ошибке обработки повторить 3 раза с интервалом 2 секунды.
-        # После исчерпания попыток сообщение уходит в DLQ (настроено в RabbitMQConfig).
         retry:
           enabled: true
           initial-interval: 2000
           multiplier: 2.0
           max-retries: 3
-
     template:
       observation-enabled: true
 
-# audit-service работает на другом порту, чтобы не конфликтовать с demo-rest (8080)
 server:
   port: 8081
 
-# Health endpoint показывает состояние подключения к RabbitMQ.
-# В прод системах это используется для readiness-проверок в Kubernetes.
 management:
+  otlp:
+    metrics:
+      export:
+        enabled: false
   endpoints:
     web:
       exposure:
@@ -45,3 +39,27 @@ management:
   endpoint:
     health:
       show-details: always
+      probes:
+        enabled: true
+  observations:
+    enable:
+      spring.security: false
+  tracing:
+    propagation:
+      type: w3c
+    sampling:
+      probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
+  opentelemetry:
+    resource-attributes:
+      deployment.environment.name: local
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTEL_TRACES_ENDPOINT:http://localhost:4318/v1/traces}
+
+logging:
+  file:
+    name: ${LOG_DIR:../runtime-logs}/kickstarter-audit-service.log
+  include-application-name: false
+  pattern:
+    correlation: "[${spring.application.name:},trace_id=%X{traceId:-},span_id=%X{spanId:-},request_id=%X{requestId:-}] "

@@ -1,0 +1,72 @@
+@gatewayUrl = http://localhost:8088
+@restUrl = http://localhost:8080
+@auditUrl = http://localhost:8081
+@keycloakUrl = http://localhost:8085
+@tempoUrl = http://localhost:3200
+
+### 1. Actuator Health Probes
+GET {{gatewayUrl}}/actuator/health
+
+###
+GET {{restUrl}}/actuator/health
+
+###
+GET {{auditUrl}}/actuator/health
+
+### 2. Client Credentials
+# @name getServiceToken
+POST {{keycloakUrl}}/realms/kickstarter/protocol/openid-connect/token
+Content-Type: application/x-www-form-urlencoded
+
+client_id=kickstarter-service-client&client_secret=service-secret&grant_type=client_credentials
+
+###
+@serviceToken = {{getServiceToken.response.body.access_token}}
+
+### 3. Direct audit-service call
+GET {{auditUrl}}/internal/audit/projects/1
+Authorization: Bearer {{serviceToken}}
+X-Request-ID: 11111111-2222-4333-8444-555555555555
+
+### 4. User token
+# @name getUserToken
+POST {{keycloakUrl}}/realms/kickstarter/protocol/openid-connect/token
+Content-Type: application/x-www-form-urlencoded
+
+client_id=kickstarter-bff&client_secret=kickstarter-bff-secret&username=creator&password=creator&grant_type=password
+
+###
+@userToken = {{getUserToken.response.body.access_token}}
+
+### 5. Direct kickstarter-rest audit call
+GET {{restUrl}}/api/projects/1/audit
+Authorization: Bearer {{userToken}}
+X-Request-ID: 4a26a620-9409-4a20-8b85-bd02bc9c781f
+traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+
+### 6. Project not found (404)
+GET {{restUrl}}/api/projects/999999/audit
+Authorization: Bearer {{userToken}}
+X-Request-ID: eeeeeeee-ffff-4aaa-8bbb-cccccccccccc
+
+### 7. Gateway trace call
+GET {{gatewayUrl}}/api/projects/1/audit
+X-Request-ID: aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee
+traceparent: 00-7f8e9d0a1b2c3d4e5f6a7b8c9d0e1f2a-00f067aa0ba902b7-01
+
+### 8. Normalize invalid X-Request-ID
+GET {{gatewayUrl}}/actuator/health
+X-Request-ID: 1-1-1-1-1
+
+### 9. CSRF rejection (403)
+POST {{gatewayUrl}}/api/projects
+Content-Type: application/json
+X-Request-ID: not-a-valid-uuid
+
+{
+  "title": "CSRF Demo"
+}
+
+### 10. Tempo trace by id
+GET {{tempoUrl}}/api/traces/7f8e9d0a1b2c3d4e5f6a7b8c9d0e1f2a
+Accept: application/json
