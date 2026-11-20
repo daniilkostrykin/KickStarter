@@ -1,4 +1,4 @@
-server:
+﻿server:
   port: ${SERVER_PORT:8088}
   reactive:
     session:
@@ -36,6 +36,22 @@ spring:
             scope: openid,profile,email
   cloud:
     gateway:
+      httpclient:
+        connect-timeout: 500
+        response-timeout: 3s
+      routes:
+        - id: kickstarter-rest
+          uri: ${REST_SERVICE_URL:http://localhost:8080}
+          predicates:
+            - Path=/api/projects,/api/projects/**,/api/users,/api/users/**,/api/rewards,/api/rewards/**,/api/pledges,/api/pledges/**,/graphql
+          filters:
+            - TokenRelay=
+        - id: kickstarter-audit
+          uri: ${AUDIT_SERVICE_URL:http://localhost:8081}
+          predicates:
+            - Path=/api/audit,/api/audit/**
+          filters:
+            - TokenRelay=
       server:
         webflux:
           httpclient:

@@ -28,12 +28,14 @@ if ($me.name -ne 'creator') { throw 'Вход creator не завершился.
 
 # 2. Получаем существующий проект
 $projectsResponse = Invoke-RestMethod -WebSession $browser -Uri "$GatewayUrl/api/projects"
-$projects = if ($projectsResponse._embedded.projectResponseList) {
+$projects = if ($projectsResponse._embedded.projects) {
+    $projectsResponse._embedded.projects
+} elseif ($projectsResponse._embedded.projectResponseList) {
     $projectsResponse._embedded.projectResponseList
 } elseif ($projectsResponse.content) {
     $projectsResponse.content
 } else {
-    @($projectsResponse)
+    @()
 }
 
 if ($projects.Count -eq 0) {
@@ -145,7 +147,8 @@ foreach ($service in @('kickstarter-gateway','kickstarter-rest','kickstarter-aud
     $path = Join-Path $logDirectory "$service.log"
     if (Test-Path $path) {
         $lines = @(Get-Content -LiteralPath $path | Where-Object {
-            $_ -match "request_id=$requestId" -and $_ -match "trace_id=$traceId"
+            $entry = $_ | ConvertFrom-Json
+            $entry.requestId -eq $requestId -and $entry.traceId -eq $traceId
         })
         if ($lines.Count -eq 0) { throw "В логах $service нет общего trace ID и request ID." }
     }

@@ -25,4 +25,4 @@ scrape_configs:
     metrics_path: /actuator/prometheus
     scrape_protocols: [OpenMetricsText1.0.0, PrometheusText0.0.4]
     static_configs:
-      - targets: ["host.docker.internal:9081"]
+      - targets: ["host.docker.internal:9083"]

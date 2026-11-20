@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$GatewayUrl = 'http://localhost:8088',
     [switch]$SkipFaultExperiment
 )
@@ -106,10 +106,17 @@ if (-not $SkipFaultExperiment) {
             Start-Sleep -Seconds 2
         }
         if (-not $delivered) { throw 'Alertmanager не получил firing alert.' }
-        $faultResult = 'VERIFIED'
-    } finally {
+            } finally {
         $null = & "$PSScriptRoot/set-diagnostic-mode.ps1" -Mode NORMAL
     }
+    $recovered = $false
+    for ($i=0; $i -lt 18; $i++) {
+        $null = & "$PSScriptRoot/generate-traffic.ps1" -Count 5 -IntervalMs 100
+        Start-Sleep -Seconds 4
+        if (-not (Is-Firing)) { $recovered = $true; break }
+    }
+    if (-not $recovered) { throw 'Alert не погас после NORMAL и выхода ошибок из окна.' }
+    $faultResult = '503 -> firing -> Alertmanager -> NORMAL -> resolved'
 }
 
 [pscustomobject]@{
