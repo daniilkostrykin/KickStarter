@@ -53,3 +53,10 @@ t.txt
 Thumbs.db
 .DS_Store
 runtime-logs/
+
+# Markdown Reports & Evidence
+*.md
+*.markdown
+!README.md
+evidence/
+reports/
