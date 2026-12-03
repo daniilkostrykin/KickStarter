@@ -62,7 +62,6 @@ services:
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME:-admin}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:-admin-dev-only}
-      KC_HOSTNAME: ${KC_HOSTNAME:-http://localhost:8085}
     ports:
       - "127.0.0.1:8085:8080"
     volumes:
@@ -166,6 +165,98 @@ services:
       - kickstarter-network
     depends_on:
       - loki
+  kickstarter-rest:
+    build:
+      context: .
+      dockerfile: kickstarter-rest/Dockerfile
+    image: kickstarter-rest:multistage
+    container_name: kickstarter-rest
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:size=64M,uid=10001,gid=10001
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+    ports:
+      - "8080:8080"
+      - "9080:9080"
+    environment:
+      SERVER_PORT: 8080
+      MANAGEMENT_ADDRESS: 0.0.0.0
+      LOG_DIR: /tmp
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75.0 -XX:InitialRAMPercentage=50.0"
+      DB_HOST: kickstarter-postgres
+      DB_PORT: 5432
+      DB_NAME: ${POSTGRES_DB:-kickstarter_db}
+      DB_USER: ${POSTGRES_USER:-kickstarter_user}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-kickstarter_password}
+      RABBITMQ_HOST: kickstarter-rabbitmq
+      OIDC_ISSUER: http://keycloak:8080/realms/kickstarter
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+    depends_on:
+      kickstarter-postgres:
+        condition: service_healthy
+      kickstarter-rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:9080/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 3s
+      start_period: 120s
+      retries: 5
+    networks:
+      - kickstarter-network
+
+  kickstarter-gateway:
+    build:
+      context: .
+      dockerfile: kickstarter-gateway/Dockerfile
+    image: kickstarter-gateway:multistage
+    container_name: kickstarter-gateway
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:size=64M,uid=10001,gid=10001
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+    ports:
+      - "8088:8088"
+      - "9088:9088"
+    environment:
+      SERVER_PORT: 8088
+      MANAGEMENT_ADDRESS: 0.0.0.0
+      LOG_DIR: /tmp
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75.0 -XX:InitialRAMPercentage=50.0"
+      REST_SERVICE_URL: http://kickstarter-rest:8080
+      REDIS_HOST: redis
+      SPRING_DATA_REDIS_HOST: redis
+      OIDC_ISSUER: http://keycloak:8080/realms/kickstarter
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+    depends_on:
+      redis:
+        condition: service_healthy
+      kickstarter-rest:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:9088/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 3s
+      start_period: 60s
+      retries: 5
+    networks:
+      - kickstarter-network
 
 networks:
   kickstarter-network:

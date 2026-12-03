@@ -79,12 +79,13 @@
                         ${os.detected.classifier} подставляется os-maven-plugin:
                         windows-x86_64, linux-x86_64, osx-aarch_64 и т.д.
                     -->
-                    <protocArtifact>com.google.protobuf:protoc:${protobuf.version}:exe:windows-x86_64</protocArtifact>                    <!--
+                    <protocArtifact>com.google.protobuf:protoc:${protobuf.version}:exe:${os.detected.classifier}</protocArtifact>
+                    <!--
                         pluginId и pluginArtifact — плагин protoc для генерации gRPC стабов.
                         Без него protoc создаст только классы сообщений, но не сервисные интерфейсы.
                     -->
                     <pluginId>grpc-java</pluginId>
-                    <pluginArtifact>io.grpc:protoc-gen-grpc-java:${grpc.version}:exe:windows-x86_64</pluginArtifact>                </configuration>
+                    <pluginArtifact>io.grpc:protoc-gen-grpc-java:${grpc.version}:exe:${os.detected.classifier}</pluginArtifact>                </configuration>
                 <executions>
                     <execution>
                         <goals>

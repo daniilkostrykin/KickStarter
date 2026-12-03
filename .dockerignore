@@ -8,3 +8,10 @@
 *.log
 .git/
 .github/
+
+*.md
+evidence/
+reports/
+infra/
+runtime-logs/
+docker-compose*.yml
