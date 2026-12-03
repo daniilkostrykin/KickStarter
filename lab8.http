@@ -1,0 +1,54 @@
+### 1. Получить токен пользователя creator через Keycloak (или использовать сессию BFF на :8088)
+POST http://localhost:8085/realms/kickstarter/protocol/openid-connect/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=password&client_id=kickstarter-bff&client_secret=kickstarter-bff-secret&username=creator&password=creator
+
+> {% client.global.set("token", response.body.access_token); %}
+
+### 2. Безопасный GET аудита (через Toxiproxy 8666 -> 8081 с retry и бюджетом)
+GET http://localhost:8080/api/projects/1/audit
+Authorization: Bearer {{token}}
+
+### 3. Идемпотентное создание проекта (1-й запрос -> 201, Idempotency-Replayed: false)
+@idempotencyKey = 11111111-2222-4333-8444-555555555555
+POST http://localhost:8080/api/projects/idempotent
+Authorization: Bearer {{token}}
+Content-Type: application/json
+Idempotency-Key: {{idempotencyKey}}
+
+{
+  "title": "Idempotent Lab 8 Project",
+  "description": "Проверка идемпотентности создания проекта",
+  "goal": 50000.00,
+  "deadline": "2027-12-31T23:59:59Z",
+  "authorId": 1
+}
+
+### 4. Повтор с тем же Idempotency-Key и тем же телом -> 201, Idempotency-Replayed: true (без дубля)
+POST http://localhost:8080/api/projects/idempotent
+Authorization: Bearer {{token}}
+Content-Type: application/json
+Idempotency-Key: {{idempotencyKey}}
+
+{
+  "title": "Idempotent Lab 8 Project",
+  "description": "Проверка идемпотентности создания проекта",
+  "goal": 50000.00,
+  "deadline": "2027-12-31T23:59:59Z",
+  "authorId": 1
+}
+
+### 5. Повтор с тем же Idempotency-Key, но другим телом -> 422 Unprocessable Content
+POST http://localhost:8080/api/projects/idempotent
+Authorization: Bearer {{token}}
+Content-Type: application/json
+Idempotency-Key: {{idempotencyKey}}
+
+{
+  "title": "Changed Title",
+  "description": "Другие параметры с тем же ключом",
+  "goal": 50000.00,
+  "deadline": "2027-12-31T23:59:59Z",
+  "authorId": 1
+}

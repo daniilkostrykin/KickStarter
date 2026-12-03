@@ -3,6 +3,7 @@ package org.example.kickstarterrest.exception;
 import jakarta.servlet.http.HttpServletRequest;
 import org.example.kickstarterapicontract.dto.ErrorResponse;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -43,6 +44,21 @@ public class GlobalExceptionHandler {
                 "Ошибка валидации", "Неверный формат данных запроса", request.getRequestURI(), Instant.now(), errors);
     }
 
+
+    @ExceptionHandler(ApiException.class)
+    public ResponseEntity<ErrorResponse> handleApiException(ApiException ex, HttpServletRequest request) {
+        int code = ex.getStatus().value();
+        ErrorResponse body = new ErrorResponse(
+                code,
+                "https://api.kickstarter.com/errors/" + code,
+                ex.getStatus().getReasonPhrase(),
+                ex.getMessage(),
+                request.getRequestURI(),
+                Instant.now(),
+                null
+        );
+        return ResponseEntity.status(ex.getStatus()).body(body);
+    }
 
     @ExceptionHandler({
             DuplicateResourceException.class,
