@@ -48,6 +48,26 @@ services:
       retries: 5
     restart: unless-stopped
 
+  kickstarter-audit-postgres:
+    image: postgres:16-alpine
+    container_name: kickstarter-audit-postgres
+    ports:
+      - "${AUDIT_DB_PORT:-5433}:5432"
+    environment:
+      POSTGRES_DB: ${AUDIT_DB_NAME:-audit}
+      POSTGRES_USER: ${AUDIT_DB_USER:-audit}
+      POSTGRES_PASSWORD: ${AUDIT_DB_PASSWORD:-audit-dev-only}
+    volumes:
+      - audit_postgres_data:/var/lib/postgresql/data
+    networks:
+      - kickstarter-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${AUDIT_DB_USER:-audit} -d ${AUDIT_DB_NAME:-audit}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
   redis:
     image: redis:7-alpine
     container_name: kickstarter-redis
@@ -194,6 +214,7 @@ services:
           memory: 512M
     ports:
       - "8080:8080"
+      - "18080:8080"
       - "9080:9080"
     environment:
       SERVER_PORT: 8080
@@ -274,6 +295,7 @@ networks:
 volumes:
   rabbitmq_data:
   postgres_data:
+  audit_postgres_data:
   redis_data:
   tempo_data:
   grafana_data:

@@ -1,6 +1,16 @@
 spring:
   application:
     name: kickstarter-audit-service
+  datasource:
+    url: ${AUDIT_DB_URL:jdbc:postgresql://localhost:${AUDIT_DB_PORT:5433}/${AUDIT_DB_NAME:audit}}
+    username: ${AUDIT_DB_USER:audit}
+    password: ${AUDIT_DB_PASSWORD:audit-dev-only}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
   security:
     oauth2:
       resourceserver:
@@ -14,13 +24,18 @@ spring:
     password: ${RABBITMQ_PASSWORD:guest}
     listener:
       simple:
-        auto-startup: false
+        auto-startup: true
+        acknowledge-mode: auto
+        prefetch: 10
+        concurrency: 1
+        default-requeue-rejected: false
         observation-enabled: true
         retry:
           enabled: true
-          initial-interval: 2000
+          initial-interval: 250ms
           multiplier: 2.0
-          max-retries: 3
+          max-retries: 2
+          max-interval: 2s
     template:
       observation-enabled: true
 
@@ -57,7 +72,7 @@ management:
         add-additional-paths: true
       group:
         readiness:
-          include: readinessState
+          include: readinessState,db,rabbit
   observations:
     enable:
       spring.security: false

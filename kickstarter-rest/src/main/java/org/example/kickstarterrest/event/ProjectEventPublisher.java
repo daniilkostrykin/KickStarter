@@ -4,10 +4,16 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.example.kickstarterapicontract.dto.ProjectResponse;
 import org.example.kickstartereventscontract.EventEnvelope;
-import org.example.kickstartereventscontract.RoutingKeys;
 import org.example.kickstartereventscontract.ProjectEvent;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.example.kickstartereventscontract.RoutingKeys;
+import org.example.kickstarterrest.entity.OutboxEventEntity;
+import org.example.kickstarterrest.repository.OutboxEventRepository;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.util.UUID;
 
 @Slf4j
 @Component
@@ -15,8 +21,10 @@ import org.springframework.stereotype.Component;
 public class ProjectEventPublisher {
 
     private static final String SOURCE = "kickstarter-rest";
-    private final RabbitTemplate rabbitTemplate;
+    private final OutboxEventRepository outboxEventRepository;
+    private final JsonMapper jsonMapper;
 
+    @Transactional(propagation = Propagation.MANDATORY)
     public void publishCreated(ProjectResponse project) {
         var event = new ProjectEvent.Created(
                 project.getId(),
@@ -26,34 +34,40 @@ public class ProjectEventPublisher {
                 project.getDeadline(),
                 project.getAuthorId()
         );
-        send(RoutingKeys.PROJECT_CREATED, event);
+        append(RoutingKeys.PROJECT_CREATED, event);
     }
 
+    @Transactional(propagation = Propagation.MANDATORY)
     public void publishUpdated(ProjectResponse project) {
         var event = new ProjectEvent.Updated(
                 project.getId(),
                 project.getTitle(),
                 project.getPledged(),
                 project.getStatus() != null ? project.getStatus() : "UNKNOWN"
-                );
-        send(RoutingKeys.PROJECT_UPDATED, event);
+        );
+        append(RoutingKeys.PROJECT_UPDATED, event);
     }
 
+    @Transactional(propagation = Propagation.MANDATORY)
     public void publishDeleted(Long projectId, String title) {
         var event = new ProjectEvent.Deleted(
                 projectId,
                 title
         );
-        send(RoutingKeys.PROJECT_DELETED, event);
+        append(RoutingKeys.PROJECT_DELETED, event);
     }
 
-    private void send(String routingKey, ProjectEvent event) {
-        try {
-            EventEnvelope<ProjectEvent> envelope = EventEnvelope.wrap(event, SOURCE, routingKey);
-            rabbitTemplate.convertAndSend(RoutingKeys.EXCHANGE, routingKey, envelope);
-            log.info("Событие отправлено: {} [eventId={}]", routingKey, envelope.metadata().eventId());
-        } catch (Exception e) {
-            log.error("Не удалось отправить событие {}: {}", routingKey, e.getMessage());
-        }
+    private void append(String routingKey, ProjectEvent event) {
+        EventEnvelope<ProjectEvent> envelope = EventEnvelope.wrap(event, SOURCE, routingKey);
+        UUID eventId = UUID.fromString(envelope.metadata().eventId());
+        String payload = jsonMapper.writeValueAsString(envelope);
+        outboxEventRepository.save(new OutboxEventEntity(
+                eventId,
+                routingKey,
+                routingKey,
+                payload,
+                envelope.metadata().timestamp()
+        ));
+        log.info("Событие записано в Outbox: {} [eventId={}]", routingKey, eventId);
     }
 }
