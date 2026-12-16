@@ -32,14 +32,11 @@ pipeline {
 
         stage('Build Microservices (Docker)') {
             steps {
-                // Определяем реальный путь проекта на хосте (для Docker-out-of-Docker через /var/run/docker.sock)
-                // и пересобираем только 6 микросервисов приложения (без пересоздания самого Jenkins)
+                // Пересобираем 6 микросервисов из /workspace (контекст сборки передаётся с файловой системы контейнера Jenkins в Docker-демон через docker.sock)
                 sh '''
-                    HOST_DIR=$(docker inspect kickstarter-jenkins --format '{{range .Mounts}}{{if eq .Destination "/workspace"}}{{.Source}}{{end}}{{end}}')
-                    echo "Путь проекта на хосте: $HOST_DIR"
                     docker compose \
                       --project-name kickstarter \
-                      --project-directory "$HOST_DIR" \
+                      --project-directory /workspace \
                       -f /workspace/docker-compose.yml \
                       build \
                       kickstarter-rest \
@@ -54,12 +51,11 @@ pipeline {
 
         stage('Deploy & Restart Services') {
             steps {
-                // Перезапускаем обновлённые микросервисы с новыми образами
+                // Перезапускаем обновлённые микросервисы с новыми образами (--no-deps не трогает БД, Grafana и сам Jenkins)
                 sh '''
-                    HOST_DIR=$(docker inspect kickstarter-jenkins --format '{{range .Mounts}}{{if eq .Destination "/workspace"}}{{.Source}}{{end}}{{end}}')
                     docker compose \
                       --project-name kickstarter \
-                      --project-directory "$HOST_DIR" \
+                      --project-directory /workspace \
                       -f /workspace/docker-compose.yml \
                       up -d --no-deps \
                       kickstarter-grpc-server \
