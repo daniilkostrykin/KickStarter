@@ -1,0 +1,31 @@
+jenkins:
+  systemMessage: "KickStarter Local CI/CD (без вебхуков)"
+  numExecutors: 2
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: "admin"
+          password: "${JENKINS_ADMIN_PASSWORD:-admin-dev-only}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: true
+
+jobs:
+  - script: >
+      pipelineJob('kickstarter-pipeline') {
+        description('Локальный pipeline сборки и пересборки KickStarter без вебхуков')
+        definition {
+          cpsScm {
+            scm {
+              git {
+                remote {
+                  url('file:///workspace')
+                }
+                branch('*/lab-10-outbox-inbox')
+              }
+            }
+            scriptPath('Jenkinsfile')
+          }
+        }
+      }

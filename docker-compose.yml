@@ -1,305 +1,498 @@
-services:
-  toxiproxy:
-      image: ghcr.io/shopify/toxiproxy:2.13.0
-      command: ["-host=0.0.0.0", "-config=/etc/toxiproxy/proxies.json"]
-      ports:
-        - "127.0.0.1:8474:8474"
-        - "127.0.0.1:8666:8666"
-      volumes:
-        - ./infra/toxiproxy/proxies.json:/etc/toxiproxy/proxies.json:ro
+services:  # Список всех контейнеров (сервисов), которые Docker Compose запускает и связывает вместе
+  toxiproxy:  # Прокси для искусственной симуляции сетевых сбоев (задержек, обрывов) в тестах отказоустойчивости
+      image: ghcr.io/shopify/toxiproxy:2.13.0  # Готовый образ Toxiproxy версии 2.13.0 из GitHub Container Registry
+      command: ["-host=0.0.0.0", "-config=/etc/toxiproxy/proxies.json"]  # Переопределяем команду запуска: слушать на всех интерфейсах и читать конфиг прокси
+      ports:  # Проброс портов в формате "ХОСТ:КОНТЕЙНЕР"
+        - "127.0.0.1:8474:8474"  # API управления Toxiproxy, привязано только к localhost (127.0.0.1)
+        - "127.0.0.1:8666:8666"  # Проксируемый порт для имитации сбоев, только на localhost
+      volumes:  # Подключение файлов/папок с хоста в контейнер
+        - ./infra/toxiproxy/proxies.json:/etc/toxiproxy/proxies.json:ro  # Bind mount локального конфига; :ro (read-only) — только для чтения
 
-  kickstarter-rabbitmq:
-    image: rabbitmq:4.0-management
-    container_name: kickstarter-rabbitmq
-    ports:
-      - "5672:5672"
-      - "15672:15672"
-    environment:
-      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-guest}
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:-guest}
-    volumes:
-      - rabbitmq_data:/var/lib/rabbitmq
-    networks:
-      - kickstarter-network
-    healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
-      interval: 5s
-      timeout: 5s
-      retries: 3
-    restart: unless-stopped
+  kickstarter-rabbitmq:  # Брокер сообщений RabbitMQ для асинхронного обмена событиями между микросервисами
+    image: rabbitmq:4.0-management  # Образ RabbitMQ 4.0 с встроенной веб-панелью управления (Management UI)
+    container_name: kickstarter-rabbitmq  # Фиксированное имя контейнера (удобно для docker logs и обращений)
+    ports:  # Открытые порты на хосте
+      - "5672:5672"  # AMQP-порт для подключения микросервисов к брокеру
+      - "15672:15672"  # Порт веб-интерфейса RabbitMQ (http://localhost:15672)
+    environment:  # Переменные окружения внутри контейнера
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-guest}  # Логин по умолчанию (из .env или guest)
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:-guest}  # Пароль по умолчанию (из .env или guest)
+    volumes:  # Подключение хранилищ
+      - rabbitmq_data:/var/lib/rabbitmq  # Именованный том для сохранения очередей и сообщений при перезапуске
+    networks:  # Виртуальные сети, к которым подключён контейнер
+      - kickstarter-network  # Общая мостовая сеть проекта (позволяет обращаться по имени сервиса)
+    healthcheck:  # Периодическая проверка готовности брокера принимать соединения
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]  # Прямой вызов встроенной утилиты диагностики RabbitMQ
+      interval: 5s  # Интервал между проверками
+      timeout: 5s  # Максимальное время ожидания ответа от одной проверки
+      retries: 3  # Количество неудачных попыток подряд до статуса unhealthy
+    restart: unless-stopped  # Автоматический перезапуск при сбое или старте ПК, если не остановлен вручную
 
-  kickstarter-postgres:
-    image: postgres:16-alpine
-    container_name: kickstarter-postgres
-    ports:
-      - "5432:5432"
-    environment:
-      POSTGRES_DB: ${POSTGRES_DB:-kickstarter_db}
-      POSTGRES_USER: ${POSTGRES_USER:-kickstarter_user}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kickstarter_password}
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    networks:
-      - kickstarter-network
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-kickstarter_user} -d ${POSTGRES_DB:-kickstarter_db}"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-    restart: unless-stopped
+  kickstarter-postgres:  # Основная реляционная БД PostgreSQL (проекты, награды, взносы, пользователи, outbox)
+    image: postgres:16-alpine  # Лёгкий образ PostgreSQL 16 на базе Alpine Linux
+    container_name: kickstarter-postgres  # Фиксированное имя контейнера
+    ports:  # Проброс портов
+      - "5432:5432"  # Стандартный порт PostgreSQL для подключения с хоста и инструментов отладки
+    environment:  # Параметры инициализации БД при первом старте
+      POSTGRES_DB: ${POSTGRES_DB:-kickstarter_db}  # Имя создаваемой базы данных
+      POSTGRES_USER: ${POSTGRES_USER:-kickstarter_user}  # Имя пользователя БД
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kickstarter_password}  # Пароль пользователя БД
+    volumes:  # Хранилище данных
+      - postgres_data:/var/lib/postgresql/data  # Именованный том, чтобы данные БД не терялись при пересоздании контейнера
+    networks:  # Сетевое подключение
+      - kickstarter-network  # Общая сеть проекта
+    healthcheck:  # Проверка готовности БД
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-kickstarter_user} -d ${POSTGRES_DB:-kickstarter_db}"]  # Вызов через shell (нужен для подстановки переменных) утилиты pg_isready
+      interval: 5s  # Проверять каждые 5 секунд
+      timeout: 5s  # Таймаут одной проверки — 5 секунд
+      retries: 5  # 5 провалов подряд -> unhealthy
+    restart: unless-stopped  # Перезапускать всегда, кроме ручной остановки
 
-  kickstarter-audit-postgres:
-    image: postgres:16-alpine
-    container_name: kickstarter-audit-postgres
-    ports:
-      - "${AUDIT_DB_PORT:-5433}:5432"
-    environment:
-      POSTGRES_DB: ${AUDIT_DB_NAME:-audit}
-      POSTGRES_USER: ${AUDIT_DB_USER:-audit}
-      POSTGRES_PASSWORD: ${AUDIT_DB_PASSWORD:-audit-dev-only}
-    volumes:
-      - audit_postgres_data:/var/lib/postgresql/data
-    networks:
-      - kickstarter-network
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${AUDIT_DB_USER:-audit} -d ${AUDIT_DB_NAME:-audit}"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-    restart: unless-stopped
+  kickstarter-audit-postgres:  # Отдельная БД PostgreSQL для сервиса аудита и таблицы дедупликации сообщений
+    image: postgres:16-alpine  # PostgreSQL 16 на Alpine Linux
+    container_name: kickstarter-audit-postgres  # Фиксированное имя контейнера
+    ports:  # Проброс портов
+      - "${AUDIT_DB_PORT:-5433}:5432"  # Порт 5433 на хосте (чтобы не конфликтовать с 5432) -> 5432 внутри контейнера
+    environment:  # Переменные для создания БД аудита
+      POSTGRES_DB: ${AUDIT_DB_NAME:-audit}  # Имя БД аудита (по умолчанию audit)
+      POSTGRES_USER: ${AUDIT_DB_USER:-audit}  # Пользователь БД аудита
+      POSTGRES_PASSWORD: ${AUDIT_DB_PASSWORD:-audit-dev-only}  # Пароль БД аудита
+    volumes:  # Постоянное хранилище
+      - audit_postgres_data:/var/lib/postgresql/data  # Именованный том для данных аудита
+    networks:  # Сети
+      - kickstarter-network  # Общая сеть проекта
+    healthcheck:  # Проверка готовности БД аудита
+      test: ["CMD-SHELL", "pg_isready -U ${AUDIT_DB_USER:-audit} -d ${AUDIT_DB_NAME:-audit}"]  # Проверка доступности конкретной БД и пользователя
+      interval: 5s  # Пауза между проверками
+      timeout: 5s  # Таймаут ответа
+      retries: 5  # Число попыток до unhealthy
+    restart: unless-stopped  # Автоперезапуск при падении или перезагрузке
 
-  redis:
-    image: redis:7-alpine
-    container_name: kickstarter-redis
-    ports:
-      - "6379:6379"
-    volumes:
-      - redis_data:/data
-    networks:
-      - kickstarter-network
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
-    restart: unless-stopped
+  redis:  # Хранилище в памяти Redis (используется Gateway для rate-limiting и кэширования)
+    image: redis:7-alpine  # Лёгкий образ Redis 7 на Alpine
+    container_name: kickstarter-redis  # Фиксированное имя контейнера
+    ports:  # Проброс портов
+      - "6379:6379"  # Стандартный порт Redis
+    volumes:  # Хранилище
+      - redis_data:/data  # Именованный том для сохранения снимков данных Redis
+    networks:  # Сети
+      - kickstarter-network  # Общая сеть проекта
+    healthcheck:  # Проверка здоровья Redis
+      test: ["CMD", "redis-cli", "ping"]  # Прямой запуск redis-cli ping (ожидает ответ PONG)
+      interval: 5s  # Проверять каждые 5 секунд
+      timeout: 3s  # Таймаут 3 секунды
+      retries: 20  # До 20 попыток подряд
+    restart: unless-stopped  # Автоперезапуск, если не остановлен вручную
 
-  keycloak:
-    image: quay.io/keycloak/keycloak:26.3.2
-    container_name: kickstarter-keycloak
-    command: [ "start-dev", "--import-realm", "--health-enabled=true" ]
-    environment:
-      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME:-admin}
-      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:-admin-dev-only}
-    ports:
-      - "127.0.0.1:8085:8080"
-    volumes:
-      - ./infra/keycloak/kickstarter-realm.json:/opt/keycloak/data/import/kickstarter-realm.json:ro
-    networks:
-      - kickstarter-network
+  keycloak:  # Сервер аутентификации и авторизации OAuth 2.0 / OIDC (выдаёт JWT-токены)
+    image: quay.io/keycloak/keycloak:26.3.2  # Образ Keycloak 26.3.2 из реестра Quay.io
+    container_name: kickstarter-keycloak  # Фиксированное имя контейнера
+    command: [ "start-dev", "--import-realm", "--health-enabled=true" ]  # Запуск в dev-режиме с автоимпортом realm и включённым health-эндпоинтом
+    environment:  # Учётные данные администратора Keycloak
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME:-admin}  # Логин админа Keycloak
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:-admin-dev-only}  # Пароль админа Keycloak
+    ports:  # Проброс портов
+      - "127.0.0.1:8085:8080"  # Порт 8085 на localhost -> 8080 внутри (чтобы не конфликтовать с kickstarter-rest)
+    volumes:  # Монтирование конфигурации realm
+      - ./infra/keycloak/kickstarter-realm.json:/opt/keycloak/data/import/kickstarter-realm.json:ro  # Готовый realm с клиентами и ролями, только чтение
+    networks:  # Сети
+      - kickstarter-network  # Общая сеть проекта
 
-  otel-collector:
-    image: otel/opentelemetry-collector-contrib:0.132.0
-    container_name: kickstarter-otel-collector
-    command: ["--config=/etc/otelcol/config.yaml"]
-    volumes:
-      - ./infra/otel/otel-collector.yaml:/etc/otelcol/config.yaml:ro
-    ports:
-      - "127.0.0.1:4318:4318"
-    networks:
-      - kickstarter-network
-    depends_on:
-      - tempo
+  otel-collector:  # OpenTelemetry Collector — единый приёмник распределённых трейсов от микросервисов
+    image: otel/opentelemetry-collector-contrib:0.132.0  # Образ OTel Collector Contrib
+    container_name: kickstarter-otel-collector  # Фиксированное имя контейнера
+    command: ["--config=/etc/otelcol/config.yaml"]  # Указание пути к конфигу коллектора
+    volumes:  # Монтирование конфига
+      - ./infra/otel/otel-collector.yaml:/etc/otelcol/config.yaml:ro  # Конфигурация пайплайна OTel (только чтение)
+    ports:  # Проброс портов
+      - "127.0.0.1:4318:4318"  # OTLP HTTP-порт для приёма трейсов (только localhost)
+    networks:  # Сети
+      - kickstarter-network  # Общая сеть проекта
+    depends_on:  # Зависимости старта
+      - tempo  # Запускается после старта контейнера Tempo (куда пересылает трейсы)
 
-  tempo:
-    image: grafana/tempo:2.8.2
-    container_name: kickstarter-tempo
-    command: ["-config.file=/etc/tempo.yaml"]
-    volumes:
-      - ./infra/tempo/tempo.yaml:/etc/tempo.yaml:ro
-      - tempo_data:/var/tempo
-    ports:
-      - "127.0.0.1:3200:3200"
-    networks:
-      - kickstarter-network
+  tempo:  # Grafana Tempo — хранилище распределённых трейсов (traceId)
+    image: grafana/tempo:2.8.2  # Образ Tempo 2.8.2
+    container_name: kickstarter-tempo  # Фиксированное имя контейнера
+    command: ["-config.file=/etc/tempo.yaml"]  # Запуск с указанным файлом конфигурации
+    volumes:  # Тома
+      - ./infra/tempo/tempo.yaml:/etc/tempo.yaml:ro  # Конфиг Tempo с хоста (только чтение)
+      - tempo_data:/var/tempo  # Именованный том для хранения трейсов
+    ports:  # Порты
+      - "127.0.0.1:3200:3200"  # HTTP API Tempo (только localhost)
+    networks:  # Сети
+      - kickstarter-network  # Общая сеть проекта
 
-  grafana:
-    image: grafana/grafana:12.1.0
-    container_name: kickstarter-grafana
-    environment:
-      GF_SECURITY_ADMIN_USER: admin
-      GF_SECURITY_ADMIN_PASSWORD: admin-dev-only
-    ports:
-      - "127.0.0.1:3000:3000"
-    volumes:
-      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
-      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
-      - grafana_data:/var/lib/grafana
-    networks:
-      - kickstarter-network
-    depends_on:
-      - tempo
-      - prometheus
-      - loki
+  grafana:  # Grafana — веб-интерфейс визуализации метрик (Prometheus), логов (Loki) и трейсов (Tempo)
+    image: grafana/grafana:12.1.0  # Образ Grafana 12.1.0
+    container_name: kickstarter-grafana  # Фиксированное имя контейнера
+    environment:  # Параметры входа администратора
+      GF_SECURITY_ADMIN_USER: admin  # Логин администратора Grafana
+      GF_SECURITY_ADMIN_PASSWORD: admin-dev-only  # Пароль администратора Grafana
+    ports:  # Порты
+      - "127.0.0.1:3000:3000"  # Веб-интерфейс Grafana на http://localhost:3000 (только localhost)
+    volumes:  # Провижининг и хранение состояния
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro  # Автонастройка источников данных (Prometheus, Tempo, Loki) и папок дашбордов
+      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro  # Готовые JSON-дашборды (golden-signals, resilience, retry-budget)
+      - grafana_data:/var/lib/grafana  # Именованный том для настроек и пользователей Grafana
+    networks:  # Сети
+      - kickstarter-network  # Общая сеть проекта
+    depends_on:  # Запускается после старта источников данных
+      - tempo  # Хранилище трейсов
+      - prometheus  # Хранилище метрик
+      - loki  # Хранилище логов
 
-  prometheus:
-    image: prom/prometheus:v3.5.0
-    container_name: kickstarter-prometheus
-    command:
-      - --config.file=/etc/prometheus/prometheus.yml
-      - --enable-feature=exemplar-storage
-    ports:
-      - "127.0.0.1:9090:9090"
-    volumes:
-      - ./infra/prometheus:/etc/prometheus:ro
-      - prometheus_data:/prometheus
-    networks:
-      - kickstarter-network
-    depends_on:
-      - alertmanager
+  prometheus:  # Prometheus — сборщик и база временных рядов для метрик (/actuator/prometheus)
+    image: prom/prometheus:v3.5.0  # Образ Prometheus v3.5.0
+    container_name: kickstarter-prometheus  # Фиксированное имя контейнера
+    command:  # Флаги запуска Prometheus
+      - --config.file=/etc/prometheus/prometheus.yml  # Путь к конфигу scrape-таргетов и правил алертов
+      - --enable-feature=exemplar-storage  # Включает хранение exemplars для перехода от метрик к traceId в Tempo
+    ports:  # Порты
+      - "127.0.0.1:9090:9090"  # Веб-интерфейс Prometheus (только localhost)
+    volumes:  # Конфиги и данные
+      - ./infra/prometheus:/etc/prometheus:ro  # Папка с prometheus.yml и alerts.yml (только чтение)
+      - prometheus_data:/prometheus  # Именованный том для хранения метрик
+    networks:  # Сети
+      - kickstarter-network  # Общая сеть проекта
+    depends_on:  # Зависимости
+      - alertmanager  # Отправляет сработавшие алерты в Alertmanager
 
-  alertmanager:
-    image: prom/alertmanager:v0.28.1
-    container_name: kickstarter-alertmanager
-    command: ["--config.file=/etc/alertmanager/alertmanager.yml", "--storage.path=/alertmanager"]
-    ports:
-      - "127.0.0.1:9093:9093"
-    volumes:
-      - ./infra/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
-      - alertmanager_data:/alertmanager
-    networks:
-      - kickstarter-network
+  alertmanager:  # Alertmanager — маршрутизация и группировка алертов от Prometheus
+    image: prom/alertmanager:v0.28.1  # Образ Alertmanager v0.28.1
+    container_name: kickstarter-alertmanager  # Фиксированное имя контейнера
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml", "--storage.path=/alertmanager"]  # Конфиг и путь хранения состояния алертов
+    ports:  # Порты
+      - "127.0.0.1:9093:9093"  # Веб-UI Alertmanager (только localhost)
+    volumes:  # Монтирование
+      - ./infra/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro  # Конфиг получателей уведомлений (только чтение)
+      - alertmanager_data:/alertmanager  # Именованный том для состояния алертов (silences/notifications)
+    networks:  # Сети
+      - kickstarter-network  # Общая сеть проекта
 
-  loki:
-    image: grafana/loki:3.5.3
-    container_name: kickstarter-loki
-    command: ["-config.file=/etc/loki/config.yaml"]
-    ports:
-      - "127.0.0.1:3100:3100"
-    volumes:
-      - ./infra/loki/loki.yaml:/etc/loki/config.yaml:ro
-      - loki_data:/loki
-    networks:
-      - kickstarter-network
+  loki:  # Grafana Loki — система агрегации и поиска по логам
+    image: grafana/loki:3.5.3  # Образ Loki 3.5.3
+    container_name: kickstarter-loki  # Фиксированное имя контейнера
+    command: ["-config.file=/etc/loki/config.yaml"]  # Запуск с указанным файлом конфигурации
+    ports:  # Порты
+      - "127.0.0.1:3100:3100"  # HTTP API Loki (только localhost)
+    volumes:  # Конфиг и хранилище
+      - ./infra/loki/loki.yaml:/etc/loki/config.yaml:ro  # Конфигурация Loki (только чтение)
+      - loki_data:/loki  # Именованный том для индексов и чанков логов
+    networks:  # Сети
+      - kickstarter-network  # Общая сеть проекта
 
-  alloy:
-    image: grafana/alloy:v1.10.2
-    container_name: kickstarter-alloy
-    command: ["run", "--storage.path=/var/lib/alloy", "/etc/alloy/config.alloy"]
-    volumes:
-      - ./infra/alloy/config.alloy:/etc/alloy/config.alloy:ro
-      - ./runtime-logs:/var/log/course:ro
-      - alloy_data:/var/lib/alloy
-    networks:
-      - kickstarter-network
-    depends_on:
-      - loki
-  kickstarter-rest:
-    build:
-      context: .
-      dockerfile: kickstarter-rest/Dockerfile
-    image: kickstarter-rest:multistage
-    container_name: kickstarter-rest
-    read_only: true
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    tmpfs:
-      - /tmp:size=64M,uid=10001,gid=10001
-    deploy:
-      resources:
-        limits:
-          cpus: '1.0'
-          memory: 512M
-    ports:
-      - "8080:8080"
-      - "18080:8080"
-      - "9080:9080"
-    environment:
-      SERVER_PORT: 8080
-      MANAGEMENT_ADDRESS: 0.0.0.0
-      LOG_DIR: /tmp
-      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75.0 -XX:InitialRAMPercentage=50.0"
-      DB_HOST: kickstarter-postgres
-      DB_PORT: 5432
-      DB_NAME: ${POSTGRES_DB:-kickstarter_db}
-      DB_USER: ${POSTGRES_USER:-kickstarter_user}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-kickstarter_password}
-      RABBITMQ_HOST: kickstarter-rabbitmq
-      OIDC_ISSUER: http://keycloak:8080/realms/kickstarter
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
-    depends_on:
-      kickstarter-postgres:
-        condition: service_healthy
-      kickstarter-rabbitmq:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:9080/actuator/health || exit 1"]
-      interval: 10s
-      timeout: 3s
-      start_period: 120s
-      retries: 5
-    networks:
-      - kickstarter-network
+  alloy:  # Grafana Alloy — агент сбора логов из файлов и отправки их в Loki
+    image: grafana/alloy:v1.10.2  # Образ Grafana Alloy v1.10.2
+    container_name: kickstarter-alloy  # Фиксированное имя контейнера
+    command: ["run", "--storage.path=/var/lib/alloy", "/etc/alloy/config.alloy"]  # Запуск агента с сохранением позиций чтения файлов
+    volumes:  # Тома
+      - ./infra/alloy/config.alloy:/etc/alloy/config.alloy:ro  # Конфиг пайплайна сбора логов (только чтение)
+      - ./runtime-logs:/var/log/course:ro  # Локальная папка с логами сервисов на хосте (только чтение)
+      - alloy_data:/var/lib/alloy  # Том для хранения позиций (offsets) прочитанных логов
+    networks:  # Сети
+      - kickstarter-network  # Общая сеть проекта
+    depends_on:  # Зависимости
+      - loki  # Ждёт старта Loki, куда отправляет логи
 
-  kickstarter-gateway:
-    build:
-      context: .
-      dockerfile: kickstarter-gateway/Dockerfile
-    image: kickstarter-gateway:multistage
-    container_name: kickstarter-gateway
-    read_only: true
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    tmpfs:
-      - /tmp:size=64M,uid=10001,gid=10001
-    deploy:
-      resources:
-        limits:
-          cpus: '1.0'
-          memory: 512M
-    ports:
-      - "8088:8088"
-      - "9088:9088"
-    environment:
-      SERVER_PORT: 8088
-      MANAGEMENT_ADDRESS: 0.0.0.0
-      LOG_DIR: /tmp
-      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75.0 -XX:InitialRAMPercentage=50.0"
-      REST_SERVICE_URL: http://kickstarter-rest:8080
-      REDIS_HOST: redis
-      SPRING_DATA_REDIS_HOST: redis
-      OIDC_ISSUER: http://keycloak:8080/realms/kickstarter
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
-    depends_on:
-      redis:
-        condition: service_healthy
-      kickstarter-rest:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:9088/actuator/health || exit 1"]
-      interval: 10s
-      timeout: 3s
-      start_period: 60s
-      retries: 5
-    networks:
-      - kickstarter-network
+  kickstarter-rest:  # Основной микросервис (REST + GraphQL API, JPA + Flyway, Outbox-публикация в RabbitMQ)
+    build:  # Локальная сборка Docker-образа из Dockerfile
+      context: .  # Контекст сборки — корень репозитория (доступны родительский pom.xml и все модули)
+      dockerfile: kickstarter-rest/Dockerfile  # Путь к multi-stage Dockerfile этого сервиса
+    image: kickstarter-rest:multistage  # Имя и тег, которые присвоятся собранному образу
+    container_name: kickstarter-rest  # Фиксированное имя контейнера
+    read_only: true  # Корневая ФС контейнера только для чтения (защита от записи вредоносных файлов)
+    security_opt:  # Дополнительные опции безопасности Linux
+      - no-new-privileges:true  # Запрещает процессам повышать привилегии (например, через setuid)
+    cap_drop:  # Удаление привилегий ядра Linux
+      - ALL  # Убирает все Linux capabilities, оставляя минимальные права обычного процесса
+    tmpfs:  # Временная файловая система в оперативной памяти
+      - /tmp:size=64M,uid=10001,gid=10001  # Диск на 64 МБ в RAM для логов/temp с правами appuser (UID/GID 10001)
+    deploy:  # Настройки развёртывания и ресурсов
+      resources:  # Управление ресурсами контейнера
+        limits:  # Жёсткий потолок ресурсов
+          cpus: '1.0'  # Не более 1 виртуального ядра CPU
+          memory: 512M  # Не более 512 МБ оперативной памяти
+    ports:  # Проброс портов
+      - "8080:8080"  # Основной HTTP-порт (REST и GraphQL API)
+      - "18080:8080"  # Дополнительный порт на хосте для отладки/доступа к тому же API
+      - "9080:9080"  # Порт Spring Boot Actuator (метрики Prometheus, healthcheck)
+    environment:  # Переменные окружения Spring Boot
+      SERVER_PORT: 8080  # Порт веб-сервера приложения
+      MANAGEMENT_ADDRESS: 0.0.0.0  # Слушать Actuator на всех интерфейсах внутри контейнера (нужно для Prometheus)
+      LOG_DIR: /tmp  # Папка для записи логов (в tmpfs, так как корень read_only)
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75.0 -XX:InitialRAMPercentage=50.0"  # Настройка кучи JVM в % от лимита контейнера (512M)
+      DB_HOST: kickstarter-postgres  # Имя хоста БД в Docker-сети
+      DB_PORT: 5432  # Внутренний порт PostgreSQL
+      DB_NAME: ${POSTGRES_DB:-kickstarter_db}  # Имя БД
+      DB_USER: ${POSTGRES_USER:-kickstarter_user}  # Пользователь БД
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-kickstarter_password}  # Пароль БД
+      RABBITMQ_HOST: kickstarter-rabbitmq  # Имя хоста RabbitMQ в Docker-сети
+      AUDIT_SERVICE_URL: http://kickstarter-audit-service:8081  # Адрес сервиса аудита внутри Docker-сети
+      OIDC_ISSUER: http://keycloak:8080/realms/kickstarter  # URL провайдера JWT (Keycloak по внутреннему имени и порту 8080)
+      OIDC_TOKEN_URI: http://keycloak:8080/realms/kickstarter/protocol/openid-connect/token  # URL получения токена Client Credentials внутри Docker-сети
+      OTEL_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces  # Полный URL эндпоинта трейсов для Spring Boot
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318  # Куда отправлять OpenTelemetry-трейсы
+    depends_on:  # Условия запуска сервиса
+      kickstarter-postgres:  # Зависимость от основной БД
+        condition: service_healthy  # Ждать, пока БД не станет healthy (пройдёт pg_isready)
+      kickstarter-rabbitmq:  # Зависимость от брокера сообщений
+        condition: service_healthy  # Ждать, пока RabbitMQ не станет healthy
+    healthcheck:  # Проверка готовности самого микросервиса
+      test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:9080/actuator/health || exit 1"]  # HTTP-запрос без скачивания к Actuator; при ошибке возвращает код 1
+      interval: 10s  # Проверять каждые 10 секунд
+      timeout: 3s  # Таймаут ответа 3 секунды
+      start_period: 120s  # Льготное время на старт Spring Boot + миграции Flyway (провалы не считаются ошибкой)
+      retries: 5  # 5 неудач подряд после start_period -> unhealthy
+    networks:  # Сети
+      - kickstarter-network  # Общая сеть проекта
 
-networks:
-  kickstarter-network:
-    driver: bridge
+  kickstarter-gateway:  # API Gateway (единая точка входа, маршрутизация, rate-limiting через Redis)
+    build:  # Сборка образа из Dockerfile
+      context: .  # Контекст сборки — корень проекта
+      dockerfile: kickstarter-gateway/Dockerfile  # Multi-stage Dockerfile для Gateway
+    image: kickstarter-gateway:multistage  # Имя и тег собранного образа
+    container_name: kickstarter-gateway  # Фиксированное имя контейнера
+    read_only: true  # Корневая ФС только для чтения
+    security_opt:  # Опции безопасности
+      - no-new-privileges:true  # Запрет повышения привилегий процесса
+    cap_drop:  # Сброс прав ядра
+      - ALL  # Забираем все Linux capabilities
+    tmpfs:  # Временная ФС в RAM
+      - /tmp:size=64M,uid=10001,gid=10001  # 64 МБ в памяти для временных файлов с правами appuser
+    deploy:  # Лимиты ресурсов
+      resources:  # Секция ресурсов
+        limits:  # Ограничения сверху
+          cpus: '1.0'  # Максимум 1 ядро CPU
+          memory: 512M  # Максимум 512 МБ RAM
+    ports:  # Порты
+      - "8088:8088"  # Входной порт API Gateway
+      - "9088:9088"  # Порт Actuator (health/метрики)
+    environment:  # Переменные окружения
+      SERVER_PORT: 8088  # Порт Gateway
+      MANAGEMENT_ADDRESS: 0.0.0.0  # Доступность Actuator снаружи контейнера
+      LOG_DIR: /tmp  # Писать логи в tmpfs
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75.0 -XX:InitialRAMPercentage=50.0"  # Память JVM от лимита контейнера
+      REST_SERVICE_URL: http://kickstarter-rest:8080  # Адрес основного сервиса для проксирования запросов
+      AUDIT_SERVICE_URL: http://kickstarter-audit-service:8081  # Адрес сервиса аудита для проксирования /api/audit
+      REDIS_HOST: redis  # Имя сервиса Redis в сети Docker
+      SPRING_DATA_REDIS_HOST: redis  # Хост Redis для Spring Data Redis
+      OIDC_ISSUER: http://keycloak:8080/realms/kickstarter  # URL Keycloak для проверки JWT
+      OTEL_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces  # Полный URL эндпоинта трейсов для Spring Boot
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318  # Адрес OTel Collector для трейсов
+    depends_on:  # Зависимости запуска
+      redis:  # Зависимость от Redis
+        condition: service_healthy  # Ждать готовности Redis
+      kickstarter-rest:  # Зависимость от основного сервиса
+        condition: service_healthy  # Ждать, пока kickstarter-rest станет healthy
+    healthcheck:  # Проверка здоровья Gateway
+      test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:9088/actuator/health || exit 1"]  # Запрос на /actuator/health
+      interval: 10s  # Интервал 10 секунд
+      timeout: 3s  # Таймаут 3 секунды
+      start_period: 60s  # Льготный период старта — 60 секунд
+      retries: 5  # 5 неудач -> unhealthy
+    networks:  # Сети
+      - kickstarter-network  # Общая сеть проекта
 
-volumes:
-  rabbitmq_data:
-  postgres_data:
-  audit_postgres_data:
-  redis_data:
-  tempo_data:
-  grafana_data:
-  prometheus_data:
-  alertmanager_data:
-  loki_data:
-  alloy_data:
+  kickstarter-audit-service:  # Сервис аудита: слушает события из RabbitMQ, сохраняет их в audit-БД с дедупликацией
+    build:  # Сборка образа
+      context: .  # Контекст — корень репозитория
+      dockerfile: kickstarter-audit-service/Dockerfile  # Путь к Dockerfile сервиса аудита
+    image: kickstarter-audit-service:multistage  # Имя собранного образа
+    container_name: kickstarter-audit-service  # Фиксированное имя контейнера
+    read_only: true  # Корневая ФС только на чтение
+    security_opt:  # Опции безопасности
+      - no-new-privileges:true  # Запрет эскалации привилегий
+    cap_drop:  # Сброс capabilities
+      - ALL  # Убраны все привилегии ядра
+    tmpfs:  # Диск в RAM
+      - /tmp:size=64M,uid=10001,gid=10001  # Временное хранилище на 64 МБ для appuser
+    deploy:  # Лимиты
+      resources:  # Ресурсы
+        limits:  # Потолок
+          cpus: '1.0'  # 1 ядро CPU
+          memory: 512M  # 512 МБ RAM
+    ports:  # Порты
+      - "8081:8081"  # HTTP-порт API аудита (GET /api/audit)
+      - "9083:9083"  # Порт Actuator / метрик (не конфликтует с 9080/9088)
+    environment:  # Переменные окружения
+      SERVER_PORT: 8081  # Порт приложения
+      MANAGEMENT_PORT: 9083  # Отдельный порт для Actuator
+      MANAGEMENT_ADDRESS: 0.0.0.0  # Слушать Actuator на всех интерфейсах
+      LOG_DIR: /tmp  # Каталог логов в tmpfs
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75.0 -XX:InitialRAMPercentage=50.0"  # Память JVM
+      AUDIT_DB_URL: jdbc:postgresql://kickstarter-audit-postgres:5432/${AUDIT_DB_NAME:-audit}  # JDBC URL к отдельной БД аудита внутри Docker-сети
+      AUDIT_DB_USER: ${AUDIT_DB_USER:-audit}  # Логин БД аудита
+      AUDIT_DB_PASSWORD: ${AUDIT_DB_PASSWORD:-audit-dev-only}  # Пароль БД аудита
+      RABBITMQ_HOST: kickstarter-rabbitmq  # Хост брокера RabbitMQ
+      RABBITMQ_USER: ${RABBITMQ_DEFAULT_USER:-guest}  # Логин RabbitMQ
+      RABBITMQ_PASSWORD: ${RABBITMQ_DEFAULT_PASS:-guest}  # Пароль RabbitMQ
+      OIDC_ISSUER: http://keycloak:8080/realms/kickstarter  # URL Keycloak для валидации JWT
+      OTEL_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces  # Полный URL эндпоинта трейсов (используется в application.yml)
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318  # Базовый OTLP endpoint
+    depends_on:  # Зависимости старта
+      kickstarter-audit-postgres:  # БД аудита
+        condition: service_healthy  # Ждать готовности БД аудита
+      kickstarter-rabbitmq:  # Брокер сообщений
+        condition: service_healthy  # Ждать готовности RabbitMQ
+    healthcheck:  # Проверка здоровья
+      test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:9083/actuator/health || exit 1"]  # Запрос к Actuator на порту 9083
+      interval: 10s  # Каждые 10 секунд
+      timeout: 3s  # Таймаут 3 секунды
+      start_period: 60s  # 60 секунд на запуск и Flyway-миграции
+      retries: 5  # 5 провалов -> unhealthy
+    networks:  # Сети
+      - kickstarter-network  # Общая сеть проекта
+
+  kickstarter-grpc-server:  # gRPC-сервер аналитики и скоринга проектов (работает по HTTP/2 + Protobuf)
+    build:  # Сборка образа
+      context: .  # Контекст — корень репозитория
+      dockerfile: kickstarter-grpc-server/Dockerfile  # Dockerfile gRPC-сервера
+    image: kickstarter-grpc-server:multistage  # Имя собранного образа
+    container_name: kickstarter-grpc-server  # Фиксированное имя контейнера
+    read_only: true  # Корневая ФС только на чтение
+    security_opt:  # Опции безопасности
+      - no-new-privileges:true  # Запрет повышения привилегий
+    cap_drop:  # Сброс capabilities
+      - ALL  # Убраны все привилегии ядра
+    tmpfs:  # Диск в RAM
+      - /tmp:size=64M,uid=10001,gid=10001  # 64 МБ в памяти для appuser
+    deploy:  # Лимиты
+      resources:  # Ресурсы
+        limits:  # Потолок
+          cpus: '1.0'  # 1 ядро CPU
+          memory: 512M  # 512 МБ RAM
+    ports:  # Порты
+      - "8083:8083"  # HTTP-порт Actuator (gRPC-порт 9090 используется только внутри Docker-сети)
+    environment:  # Переменные окружения
+      SERVER_PORT: 8083  # HTTP-порт Spring Boot
+      GRPC_SERVER_PORT: 9090  # Порт Netty gRPC-сервера внутри контейнера
+      LOG_DIR: /tmp  # Логи в tmpfs
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75.0 -XX:InitialRAMPercentage=50.0"  # Память JVM
+    healthcheck:  # Проверка здоровья
+      test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:8083/actuator/health || exit 1"]  # Запрос к Actuator
+      interval: 10s  # Интервал 10 секунд
+      timeout: 3s  # Таймаут 3 секунды
+      start_period: 45s  # 45 секунд на запуск
+      retries: 5  # 5 неудач -> unhealthy
+    networks:  # Сети
+      - kickstarter-network  # Общая сеть проекта
+
+  kickstarter-enrichment-client:  # Сервис обогащения: читает события из RabbitMQ и вызывает gRPC-сервер для скоринга
+    build:  # Сборка образа
+      context: .  # Контекст — корень репозитория
+      dockerfile: kickstarter-enrichment-client/Dockerfile  # Dockerfile сервиса обогащения
+    image: kickstarter-enrichment-client:multistage  # Имя собранного образа
+    container_name: kickstarter-enrichment-client  # Фиксированное имя контейнера
+    read_only: true  # Корневая ФС только на чтение
+    security_opt:  # Опции безопасности
+      - no-new-privileges:true  # Запрет повышения привилегий
+    cap_drop:  # Сброс capabilities
+      - ALL  # Убраны все привилегии ядра
+    tmpfs:  # Диск в RAM
+      - /tmp:size=64M,uid=10001,gid=10001  # 64 МБ в памяти для appuser
+    deploy:  # Лимиты
+      resources:  # Ресурсы
+        limits:  # Потолок
+          cpus: '1.0'  # 1 ядро CPU
+          memory: 512M  # 512 МБ RAM
+    ports:  # Порты
+      - "8082:8082"  # HTTP-порт сервиса и Actuator
+    environment:  # Переменные окружения
+      SERVER_PORT: 8082  # Порт Spring Boot
+      RABBITMQ_HOST: kickstarter-rabbitmq  # Хост RabbitMQ в Docker-сети
+      RABBITMQ_USER: ${RABBITMQ_DEFAULT_USER:-guest}  # Логин RabbitMQ
+      RABBITMQ_PASSWORD: ${RABBITMQ_DEFAULT_PASS:-guest}  # Пароль RabbitMQ
+      GRPC_CLIENT_ANALYTICS_SERVER_HOST: kickstarter-grpc-server  # Имя gRPC-сервера в Docker-сети
+      GRPC_CLIENT_ANALYTICS_SERVER_PORT: 9090  # Порт gRPC-сервера
+      LOG_DIR: /tmp  # Логи в tmpfs
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75.0 -XX:InitialRAMPercentage=50.0"  # Память JVM
+    depends_on:  # Зависимости старта
+      kickstarter-rabbitmq:  # Брокер сообщений
+        condition: service_healthy  # Ждать готовности RabbitMQ
+      kickstarter-grpc-server:  # gRPC-сервер скоринга
+        condition: service_healthy  # Ждать готовности gRPC-сервера
+    healthcheck:  # Проверка здоровья
+      test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:8082/actuator/health || exit 1"]  # Запрос к Actuator
+      interval: 10s  # Интервал 10 секунд
+      timeout: 3s  # Таймаут 3 секунды
+      start_period: 45s  # 45 секунд на запуск
+      retries: 5  # 5 неудач -> unhealthy
+    networks:  # Сети
+      - kickstarter-network  # Общая сеть проекта
+
+  kickstarter-notification-service:  # Сервис уведомлений: слушает RabbitMQ и рассылает события в браузер по WebSocket
+    build:  # Сборка образа
+      context: .  # Контекст — корень репозитория
+      dockerfile: kickstarter-notification-service/Dockerfile  # Dockerfile сервиса уведомлений
+    image: kickstarter-notification-service:multistage  # Имя собранного образа
+    container_name: kickstarter-notification-service  # Фиксированное имя контейнера
+    read_only: true  # Корневая ФС только на чтение
+    security_opt:  # Опции безопасности
+      - no-new-privileges:true  # Запрет повышения привилегий
+    cap_drop:  # Сброс capabilities
+      - ALL  # Убраны все привилегии ядра
+    tmpfs:  # Диск в RAM
+      - /tmp:size=64M,uid=10001,gid=10001  # 64 МБ в памяти для appuser
+    deploy:  # Лимиты
+      resources:  # Ресурсы
+        limits:  # Потолок
+          cpus: '1.0'  # 1 ядро CPU
+          memory: 512M  # 512 МБ RAM
+    ports:  # Порты
+      - "8084:8084"  # HTTP-порт и WebSocket-эндпоинт (/ws/notifications)
+    environment:  # Переменные окружения
+      SERVER_PORT: 8084  # Порт Spring Boot
+      RABBITMQ_HOST: kickstarter-rabbitmq  # Хост RabbitMQ
+      RABBITMQ_USER: ${RABBITMQ_DEFAULT_USER:-guest}  # Логин RabbitMQ
+      RABBITMQ_PASSWORD: ${RABBITMQ_DEFAULT_PASS:-guest}  # Пароль RabbitMQ
+      LOG_DIR: /tmp  # Логи в tmpfs
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75.0 -XX:InitialRAMPercentage=50.0"  # Память JVM
+    depends_on:  # Зависимости старта
+      kickstarter-rabbitmq:  # Брокер сообщений
+        condition: service_healthy  # Ждать готовности RabbitMQ
+    healthcheck:  # Проверка здоровья
+      test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:8084/actuator/health || exit 1"]  # Запрос к Actuator
+      interval: 10s  # Интервал 10 секунд
+      timeout: 3s  # Таймаут 3 секунды
+      start_period: 45s  # 45 секунд на запуск
+      retries: 5  # 5 неудач -> unhealthy
+    networks:  # Сети
+      - kickstarter-network  # Общая сеть проекта
+
+  jenkins:  # Локальный CI/CD-сервер Jenkins для автоматической пересборки проекта без вебхуков
+    build:  # Сборка кастомного образа Jenkins (с Docker CLI, плагинами и JCasC)
+      context: ./infra/jenkins  # Контекст сборки — папка Jenkins (не попадает под корневой .dockerignore)
+      dockerfile: Dockerfile  # Dockerfile для Jenkins
+    image: kickstarter-jenkins:local  # Имя и тег собранного образа Jenkins
+    container_name: kickstarter-jenkins  # Фиксированное имя контейнера
+    user: root  # Запуск от root внутри контейнера Jenkins для гарантированного доступа к docker.sock на хосте
+    ports:  # Проброс портов
+      - "127.0.0.1:8090:8080"  # Веб-интерфейс Jenkins на http://localhost:8090 (не конфликтует с REST :8080)
+      - "127.0.0.1:50000:50000"  # Порт для подключения внешних Jenkins-агентов (JNLP)
+    environment:  # Переменные окружения Jenkins
+      JENKINS_ADMIN_PASSWORD: ${JENKINS_ADMIN_PASSWORD:-admin-dev-only}  # Пароль пользователя admin (передаётся в casc.yaml)
+    volumes:  # Подключение хранилищ и проброс Docker
+      - jenkins_home:/var/jenkins_home  # Именованный том для сохранения истории сборок, логов и состояния Jenkins
+      - /var/run/docker.sock:/var/run/docker.sock  # Проброс сокета Docker хоста (Docker-out-of-Docker) для сборки/перезапуска контейнеров
+      - .:/workspace:ro  # Монтирование локального репозитория проекта внутрь Jenkins (только чтение, без вебхуков)
+    networks:  # Сети
+      - kickstarter-network  # Общая сеть проекта (чтобы Jenkins мог проверять healthcheck по именам сервисов)
+    restart: unless-stopped  # Автозапуск при старте Docker/ПК; при каждом старте trigger-on-startup.groovy запускает пересборку
+
+networks:  # Корневая секция объявления виртуальных сетей
+  kickstarter-network:  # Имя пользовательской сети проекта
+    driver: bridge  # Мостовой драйвер (изолированная сеть на одном хосте с внутренним DNS по именам сервисов)
+
+volumes:  # Корневая секция объявления именованных томов (управляются Docker)
+  rabbitmq_data:  # Том для данных и очередей RabbitMQ
+  postgres_data:  # Том для основной БД PostgreSQL
+  audit_postgres_data:  # Том для БД аудита PostgreSQL
+  redis_data:  # Том для данных Redis
+  tempo_data:  # Том для хранения трейсов Tempo
+  grafana_data:  # Том для настроек и БД Grafana
+  prometheus_data:  # Том для метрик Prometheus
+  alertmanager_data:  # Том для состояния Alertmanager
+  loki_data:  # Том для логов Loki
+  alloy_data:  # Том для позиций чтения логов Grafana Alloy
+  jenkins_home:  # Том для данных и истории сборок Jenkins
