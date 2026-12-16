@@ -3,6 +3,12 @@ pipeline {
     // Запускаем сборку на любом доступном узле (в нашем случае — внутри контейнера Jenkins)
     agent any
 
+    // Включаем BuildKit для поддержки RUN --mount=type=cache в наших Dockerfile
+    environment {
+        DOCKER_BUILDKIT = '1'
+        COMPOSE_DOCKER_CLI_BUILD = '1'
+    }
+
     // Триггеры запуска без вебхуков: опрос локального Git-репозитория каждые 2 минуты
     // (а автозапуск при перезапуске контейнера выполняет init.groovy.d/trigger-on-startup.groovy)
     triggers {
