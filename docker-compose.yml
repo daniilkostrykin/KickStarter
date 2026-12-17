@@ -11,6 +11,7 @@ services:  # Список всех контейнеров (сервисов), к
   kickstarter-rabbitmq:  # Брокер сообщений RabbitMQ для асинхронного обмена событиями между микросервисами
     image: rabbitmq:4.0-management  # Образ RabbitMQ 4.0 с встроенной веб-панелью управления (Management UI)
     container_name: kickstarter-rabbitmq  # Фиксированное имя контейнера (удобно для docker logs и обращений)
+    init: true  # Встроенный init-процесс (убирает zombie-процессы при таймаутах healthcheck)
     ports:  # Открытые порты на хосте
       - "5672:5672"  # AMQP-порт для подключения микросервисов к брокеру
       - "15672:15672"  # Порт веб-интерфейса RabbitMQ (http://localhost:15672)
@@ -23,9 +24,10 @@ services:  # Список всех контейнеров (сервисов), к
       - kickstarter-network  # Общая мостовая сеть проекта (позволяет обращаться по имени сервиса)
     healthcheck:  # Периодическая проверка готовности брокера принимать соединения
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]  # Прямой вызов встроенной утилиты диагностики RabbitMQ
-      interval: 5s  # Интервал между проверками
-      timeout: 5s  # Максимальное время ожидания ответа от одной проверки
-      retries: 3  # Количество неудачных попыток подряд до статуса unhealthy
+      interval: 10s  # Интервал между проверками
+      timeout: 15s  # Увеличенный таймаут (rabbitmq-diagnostics запускает Erlang VM)
+      start_period: 60s  # Льготное время на первичную инициализацию ноды RabbitMQ
+      retries: 10  # Количество неудачных попыток подряд до статуса unhealthy
     restart: unless-stopped  # Автоматический перезапуск при сбое или старте ПК, если не остановлен вручную
 
   kickstarter-postgres:  # Основная реляционная БД PostgreSQL (проекты, награды, взносы, пользователи, outbox)
@@ -80,7 +82,7 @@ services:  # Список всех контейнеров (сервисов), к
     healthcheck:  # Проверка здоровья Redis
       test: ["CMD", "redis-cli", "ping"]  # Прямой запуск redis-cli ping (ожидает ответ PONG)
       interval: 5s  # Проверять каждые 5 секунд
-      timeout: 3s  # Таймаут 3 секунды
+      timeout: 10s  # Увеличенный таймаут ответа (на случай нагрузки на CPU)
       retries: 20  # До 20 попыток подряд
     restart: unless-stopped  # Автоперезапуск, если не остановлен вручную
 
@@ -241,7 +243,7 @@ services:  # Список всех контейнеров (сервисов), к
     healthcheck:  # Проверка готовности самого микросервиса
       test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:9080/actuator/health || exit 1"]  # HTTP-запрос без скачивания к Actuator; при ошибке возвращает код 1
       interval: 10s  # Проверять каждые 10 секунд
-      timeout: 3s  # Таймаут ответа 3 секунды
+      timeout: 10s  # Увеличенный таймаут ответа (на случай нагрузки на CPU)
       start_period: 120s  # Льготное время на старт Spring Boot + миграции Flyway (провалы не считаются ошибкой)
       retries: 5  # 5 неудач подряд после start_period -> unhealthy
     networks:  # Сети
@@ -288,9 +290,9 @@ services:  # Список всех контейнеров (сервисов), к
     healthcheck:  # Проверка здоровья Gateway
       test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:9088/actuator/health || exit 1"]  # Запрос на /actuator/health
       interval: 10s  # Интервал 10 секунд
-      timeout: 3s  # Таймаут 3 секунды
-      start_period: 60s  # Льготный период старта — 60 секунд
-      retries: 5  # 5 неудач -> unhealthy
+      timeout: 10s  # Увеличенный таймаут ответа (на случай нагрузки на CPU)
+      start_period: 120s  # Льготный период старта — 120 секунд
+      retries: 10  # 10 неудач -> unhealthy
     networks:  # Сети
       - kickstarter-network  # Общая сеть проекта
 
@@ -338,9 +340,9 @@ services:  # Список всех контейнеров (сервисов), к
     healthcheck:  # Проверка здоровья
       test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:9083/actuator/health || exit 1"]  # Запрос к Actuator на порту 9083
       interval: 10s  # Каждые 10 секунд
-      timeout: 3s  # Таймаут 3 секунды
-      start_period: 60s  # 60 секунд на запуск и Flyway-миграции
-      retries: 5  # 5 провалов -> unhealthy
+      timeout: 10s  # Увеличенный таймаут ответа (на случай нагрузки на CPU)
+      start_period: 120s  # 120 секунд на запуск и Flyway-миграции
+      retries: 10  # 10 провалов -> unhealthy
     networks:  # Сети
       - kickstarter-network  # Общая сеть проекта
 
@@ -372,9 +374,9 @@ services:  # Список всех контейнеров (сервисов), к
     healthcheck:  # Проверка здоровья
       test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:8083/actuator/health || exit 1"]  # Запрос к Actuator
       interval: 10s  # Интервал 10 секунд
-      timeout: 3s  # Таймаут 3 секунды
-      start_period: 45s  # 45 секунд на запуск
-      retries: 5  # 5 неудач -> unhealthy
+      timeout: 10s  # Увеличенный таймаут ответа (на случай нагрузки на CPU)
+      start_period: 90s  # 90 секунд на запуск
+      retries: 10  # 10 неудач -> unhealthy
     networks:  # Сети
       - kickstarter-network  # Общая сеть проекта
 
@@ -415,9 +417,9 @@ services:  # Список всех контейнеров (сервисов), к
     healthcheck:  # Проверка здоровья
       test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:8082/actuator/health || exit 1"]  # Запрос к Actuator
       interval: 10s  # Интервал 10 секунд
-      timeout: 3s  # Таймаут 3 секунды
-      start_period: 45s  # 45 секунд на запуск
-      retries: 5  # 5 неудач -> unhealthy
+      timeout: 10s  # Увеличенный таймаут ответа (на случай нагрузки на CPU)
+      start_period: 90s  # 90 секунд на запуск
+      retries: 10  # 10 неудач -> unhealthy
     networks:  # Сети
       - kickstarter-network  # Общая сеть проекта
 
@@ -454,9 +456,9 @@ services:  # Список всех контейнеров (сервисов), к
     healthcheck:  # Проверка здоровья
       test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:8084/actuator/health || exit 1"]  # Запрос к Actuator
       interval: 10s  # Интервал 10 секунд
-      timeout: 3s  # Таймаут 3 секунды
-      start_period: 45s  # 45 секунд на запуск
-      retries: 5  # 5 неудач -> unhealthy
+      timeout: 10s  # Увеличенный таймаут ответа (на случай нагрузки на CPU)
+      start_period: 90s  # 90 секунд на запуск
+      retries: 10  # 10 неудач -> unhealthy
     networks:  # Сети
       - kickstarter-network  # Общая сеть проекта
 

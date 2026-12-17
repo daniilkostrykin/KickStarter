@@ -11,7 +11,11 @@ if (-not (Test-Path $TarFile)) {
 Write-Host "1. Загружаем Docker-образы из $TarFile (интернет не нужен)..." -ForegroundColor Cyan
 docker load -i $TarFile
 
-Write-Host "2. Запускаем все сервисы, Grafana и Jenkins..." -ForegroundColor Cyan
+Write-Host "2. Запускаем сначала БД и брокер (чтобы не перегружать CPU)..." -ForegroundColor Cyan
+docker compose -f "$PSScriptRoot\..\docker-compose.yml" down --remove-orphans
+docker compose -f "$PSScriptRoot\..\docker-compose.yml" up -d kickstarter-postgres kickstarter-audit-postgres kickstarter-rabbitmq redis
+
+Write-Host "3. Запускаем остальные сервисы, Grafana и Jenkins..." -ForegroundColor Cyan
 docker compose -f "$PSScriptRoot\..\docker-compose.yml" up -d
 
 Write-Host "Готово! Основные адреса:" -ForegroundColor Green
