@@ -24,9 +24,9 @@ services:  # Список всех контейнеров (сервисов), к
       - kickstarter-network  # Общая мостовая сеть проекта (позволяет обращаться по имени сервиса)
     healthcheck:  # Периодическая проверка готовности брокера принимать соединения
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]  # Прямой вызов встроенной утилиты диагностики RabbitMQ
-      interval: 10s  # Интервал между проверками
-      timeout: 15s  # Увеличенный таймаут (rabbitmq-diagnostics запускает Erlang VM)
-      start_period: 60s  # Льготное время на первичную инициализацию ноды RabbitMQ
+      interval: 15s  # Интервал между проверками
+      timeout: 25s  # Увеличенный таймаут (rabbitmq-diagnostics запускает Erlang VM)
+      start_period: 90s  # Льготное время на первичную инициализацию ноды RabbitMQ
       retries: 10  # Количество неудачных попыток подряд до статуса unhealthy
     restart: unless-stopped  # Автоматический перезапуск при сбое или старте ПК, если не остановлен вручную
 
@@ -242,10 +242,10 @@ services:  # Список всех контейнеров (сервисов), к
         condition: service_healthy  # Ждать, пока RabbitMQ не станет healthy
     healthcheck:  # Проверка готовности самого микросервиса
       test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:9080/actuator/health || exit 1"]  # HTTP-запрос без скачивания к Actuator; при ошибке возвращает код 1
-      interval: 10s  # Проверять каждые 10 секунд
-      timeout: 10s  # Увеличенный таймаут ответа (на случай нагрузки на CPU)
-      start_period: 120s  # Льготное время на старт Spring Boot + миграции Flyway (провалы не считаются ошибкой)
-      retries: 5  # 5 неудач подряд после start_period -> unhealthy
+      interval: 15s  # Проверять каждые 15 секунд
+      timeout: 15s  # Увеличенный таймаут ответа (на случай нагрузки на CPU)
+      start_period: 240s  # Льготное время на старт Spring Boot + миграции Flyway (до 4 мин на слабом ПК)
+      retries: 10  # 10 неудач подряд после start_period -> unhealthy
     networks:  # Сети
       - kickstarter-network  # Общая сеть проекта
 
@@ -274,7 +274,7 @@ services:  # Список всех контейнеров (сервисов), к
       SERVER_PORT: 8088  # Порт Gateway
       MANAGEMENT_ADDRESS: 0.0.0.0  # Доступность Actuator снаружи контейнера
       LOG_DIR: /tmp  # Писать логи в tmpfs
-      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75.0 -XX:InitialRAMPercentage=50.0"  # Память JVM от лимита контейнера
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75.0 -XX:InitialRAMPercentage=50.0"  # Настройка кучи JVM в % от лимита контейнера (512M)
       REST_SERVICE_URL: http://kickstarter-rest:8080  # Адрес основного сервиса для проксирования запросов
       AUDIT_SERVICE_URL: http://kickstarter-audit-service:8081  # Адрес сервиса аудита для проксирования /api/audit
       REDIS_HOST: redis  # Имя сервиса Redis в сети Docker
@@ -289,9 +289,9 @@ services:  # Список всех контейнеров (сервисов), к
         condition: service_healthy  # Ждать, пока kickstarter-rest станет healthy
     healthcheck:  # Проверка здоровья Gateway
       test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:9088/actuator/health || exit 1"]  # Запрос на /actuator/health
-      interval: 10s  # Интервал 10 секунд
-      timeout: 10s  # Увеличенный таймаут ответа (на случай нагрузки на CPU)
-      start_period: 120s  # Льготный период старта — 120 секунд
+      interval: 15s  # Интервал 15 секунд
+      timeout: 15s  # Увеличенный таймаут ответа (на случай нагрузки на CPU)
+      start_period: 240s  # Льготный период старта — 240 секунд (для слабых ПК)
       retries: 10  # 10 неудач -> unhealthy
     networks:  # Сети
       - kickstarter-network  # Общая сеть проекта
@@ -322,7 +322,7 @@ services:  # Список всех контейнеров (сервисов), к
       MANAGEMENT_PORT: 9083  # Отдельный порт для Actuator
       MANAGEMENT_ADDRESS: 0.0.0.0  # Слушать Actuator на всех интерфейсах
       LOG_DIR: /tmp  # Каталог логов в tmpfs
-      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75.0 -XX:InitialRAMPercentage=50.0"  # Память JVM
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75.0 -XX:InitialRAMPercentage=50.0"  # Настройка кучи JVM в % от лимита контейнера (512M)
       AUDIT_DB_URL: jdbc:postgresql://kickstarter-audit-postgres:5432/${AUDIT_DB_NAME:-audit}  # JDBC URL к отдельной БД аудита внутри Docker-сети
       AUDIT_DB_USER: ${AUDIT_DB_USER:-audit}  # Логин БД аудита
       AUDIT_DB_PASSWORD: ${AUDIT_DB_PASSWORD:-audit-dev-only}  # Пароль БД аудита
@@ -339,9 +339,9 @@ services:  # Список всех контейнеров (сервисов), к
         condition: service_healthy  # Ждать готовности RabbitMQ
     healthcheck:  # Проверка здоровья
       test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:9083/actuator/health || exit 1"]  # Запрос к Actuator на порту 9083
-      interval: 10s  # Каждые 10 секунд
-      timeout: 10s  # Увеличенный таймаут ответа (на случай нагрузки на CPU)
-      start_period: 120s  # 120 секунд на запуск и Flyway-миграции
+      interval: 15s  # Каждые 15 секунд
+      timeout: 15s  # Увеличенный таймаут ответа (на случай нагрузки на CPU)
+      start_period: 240s  # 240 секунд на запуск и Flyway-миграции (для слабых ПК)
       retries: 10  # 10 провалов -> unhealthy
     networks:  # Сети
       - kickstarter-network  # Общая сеть проекта
@@ -370,12 +370,12 @@ services:  # Список всех контейнеров (сервисов), к
       SERVER_PORT: 8083  # HTTP-порт Spring Boot
       GRPC_SERVER_PORT: 9090  # Порт Netty gRPC-сервера внутри контейнера
       LOG_DIR: /tmp  # Логи в tmpfs
-      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75.0 -XX:InitialRAMPercentage=50.0"  # Память JVM
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75.0 -XX:InitialRAMPercentage=50.0"  # Настройка кучи JVM в % от лимита контейнера (512M)
     healthcheck:  # Проверка здоровья
       test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:8083/actuator/health || exit 1"]  # Запрос к Actuator
-      interval: 10s  # Интервал 10 секунд
-      timeout: 10s  # Увеличенный таймаут ответа (на случай нагрузки на CPU)
-      start_period: 90s  # 90 секунд на запуск
+      interval: 15s  # Интервал 15 секунд
+      timeout: 15s  # Увеличенный таймаут ответа (на случай нагрузки на CPU)
+      start_period: 240s  # 240 секунд на запуск (для слабых ПК)
       retries: 10  # 10 неудач -> unhealthy
     networks:  # Сети
       - kickstarter-network  # Общая сеть проекта
@@ -408,7 +408,7 @@ services:  # Список всех контейнеров (сервисов), к
       GRPC_CLIENT_ANALYTICS_SERVER_HOST: kickstarter-grpc-server  # Имя gRPC-сервера в Docker-сети
       GRPC_CLIENT_ANALYTICS_SERVER_PORT: 9090  # Порт gRPC-сервера
       LOG_DIR: /tmp  # Логи в tmpfs
-      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75.0 -XX:InitialRAMPercentage=50.0"  # Память JVM
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75.0 -XX:InitialRAMPercentage=50.0"  # Настройка кучи JVM в % от лимита контейнера (512M)
     depends_on:  # Зависимости старта
       kickstarter-rabbitmq:  # Брокер сообщений
         condition: service_healthy  # Ждать готовности RabbitMQ
@@ -416,9 +416,9 @@ services:  # Список всех контейнеров (сервисов), к
         condition: service_healthy  # Ждать готовности gRPC-сервера
     healthcheck:  # Проверка здоровья
       test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:8082/actuator/health || exit 1"]  # Запрос к Actuator
-      interval: 10s  # Интервал 10 секунд
-      timeout: 10s  # Увеличенный таймаут ответа (на случай нагрузки на CPU)
-      start_period: 90s  # 90 секунд на запуск
+      interval: 15s  # Интервал 15 секунд
+      timeout: 15s  # Увеличенный таймаут ответа (на случай нагрузки на CPU)
+      start_period: 240s  # 240 секунд на запуск (для слабых ПК)
       retries: 10  # 10 неудач -> unhealthy
     networks:  # Сети
       - kickstarter-network  # Общая сеть проекта
@@ -449,15 +449,15 @@ services:  # Список всех контейнеров (сервисов), к
       RABBITMQ_USER: ${RABBITMQ_DEFAULT_USER:-guest}  # Логин RabbitMQ
       RABBITMQ_PASSWORD: ${RABBITMQ_DEFAULT_PASS:-guest}  # Пароль RabbitMQ
       LOG_DIR: /tmp  # Логи в tmpfs
-      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75.0 -XX:InitialRAMPercentage=50.0"  # Память JVM
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75.0 -XX:InitialRAMPercentage=50.0"  # Настройка кучи JVM в % от лимита контейнера (512M)
     depends_on:  # Зависимости старта
       kickstarter-rabbitmq:  # Брокер сообщений
         condition: service_healthy  # Ждать готовности RabbitMQ
     healthcheck:  # Проверка здоровья
       test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:8084/actuator/health || exit 1"]  # Запрос к Actuator
-      interval: 10s  # Интервал 10 секунд
-      timeout: 10s  # Увеличенный таймаут ответа (на случай нагрузки на CPU)
-      start_period: 90s  # 90 секунд на запуск
+      interval: 15s  # Интервал 15 секунд
+      timeout: 15s  # Увеличенный таймаут ответа (на случай нагрузки на CPU)
+      start_period: 240s  # 240 секунд на запуск (для слабых ПК)
       retries: 10  # 10 неудач -> unhealthy
     networks:  # Сети
       - kickstarter-network  # Общая сеть проекта
